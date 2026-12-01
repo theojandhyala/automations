@@ -20,7 +20,14 @@ type OptionalSecret =
   | 'TIKTOK_BUSINESS_CLIENT_ID'
   | 'TIKTOK_BUSINESS_CLIENT_SECRET'
   | 'TIKTOK_BUSINESS_AUTH_URL'
-  | 'TIKTOK_BUSINESS_REDIRECT_URI';
+  | 'TIKTOK_BUSINESS_REDIRECT_URI'
+  // Agent: a deployment without them reports "not configured" instead of failing.
+  | 'AGENT_RUNNER'
+  | 'ANTHROPIC_API_KEY'
+  | 'GITHUB_TOKEN'
+  | 'CLOUDFLARE_API_TOKEN'
+  | 'CLOUDFLARE_ACCOUNT_ID'
+  | 'AGENT_NOTIFY_WEBHOOK_URL';
 
 export type Env = Widen<Omit<WorkerEnv, OptionalSecret>> &
   Partial<Pick<Widen<WorkerEnv>, OptionalSecret>>;

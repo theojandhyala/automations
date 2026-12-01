@@ -9,6 +9,8 @@ import { backfillSchedules, dispatchDue } from "./lib/runner";
 import { log, errorFields } from "./lib/log";
 import type { Env } from "./types";
 import { streamMedia } from "./lib/storage";
+import { agentWatchdog } from "./agent/control";
+export { AgentRunner } from "./agent/runner-do";
 
 /**
  * One Worker serves both halves of the control plane: the dashboard SPA and
@@ -87,6 +89,12 @@ export default {
           }
         })().catch(() => log.warn("HQ reporting schedule failed")),
       );
+    // Re-wakes agent runs whose Durable Object alarm went quiet.
+    ctx.waitUntil(
+      agentWatchdog(env).catch((err) =>
+        log.error("agent watchdog failed", errorFields(err)),
+      ),
+    );
     ctx.waitUntil(
       (async () => {
         await backfillSchedules(env);

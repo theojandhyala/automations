@@ -12,3 +12,10 @@ TIKTOK_BUSINESS_REDIRECT_URI=https://automations.theojandhyala.workers.dev/api/t
 
 # Optional server-side read-only HQ collector credential. Never expose in frontend.
 DEADSET_PRODUCT_KEY=
+# Autonomous agent (src/agent). Claude is the primary model; GitHub is how it
+# edits repos and runs CI. Cloudflare API access and push notifications are optional.
+ANTHROPIC_API_KEY=
+GITHUB_TOKEN=
+CLOUDFLARE_API_TOKEN=
+CLOUDFLARE_ACCOUNT_ID=
+AGENT_NOTIFY_WEBHOOK_URL=

@@ -62,6 +62,7 @@ import {
   validateConfig,
 } from '../lib/schemas';
 import type { Artifact, Automation, Env, TikTokAccount } from '../types';
+import { handleAgentApi } from '../agent/api';
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -317,6 +318,10 @@ export async function handleApi(req: Request, env: Env, ctx: ExecutionContext): 
   // --- everything below requires the owner's session ---
   const owner = await ownerFromRequest(req, env);
   if (!owner) return json({ error: 'unauthorized' }, 401);
+
+  // Autonomous agent runs (owner-only; see src/agent).
+  const agentResponse = await handleAgentApi(req, env, ctx, path);
+  if (agentResponse) return agentResponse;
 
   if (path === '/cloud-studio') return handleCloudStudio(req, env, hasPassingVisualReview);
 
