@@ -1,0 +1,171 @@
+/* Agent workspace: composer, run list and the live run view. Mobile first;
+   everything collapses to one column under 900px. Uses the Jarvis tokens. */
+
+.jx { display: grid; gap: 16px; max-width: 1280px; margin: 0 auto; color: var(--jarvis-text); }
+.jx-card {
+  background: var(--jarvis-panel);
+  border: 1px solid var(--jarvis-line);
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+.jx-card > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
+.jx-card > header b { font-family: var(--jarvis-display); letter-spacing: .08em; text-transform: uppercase; font-size: 13px; color: var(--jarvis-cyan); }
+.jx-card > header small { color: var(--jarvis-muted); flex: 1 1 260px; }
+.jx-card h4 { margin: 16px 0 8px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--jarvis-muted); }
+.jx-muted { color: var(--jarvis-muted); margin: 8px 0 0; font-size: 13px; }
+.jx-warn { color: var(--jarvis-amber); margin: 10px 0 0; font-size: 13px; }
+.jx-error { color: var(--jarvis-red); margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+
+.jx button, .jx input, .jx select, .jx textarea { font: inherit; color: inherit; }
+.jx button {
+  background: rgba(102, 230, 255, .06);
+  border: 1px solid var(--jarvis-line);
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+  min-height: 40px;
+}
+.jx button:hover:not(:disabled) { border-color: var(--jarvis-line-hot); }
+.jx button:disabled { opacity: .5; cursor: default; }
+.jx .jx-primary { background: rgba(102, 230, 255, .16); border-color: var(--jarvis-line-hot); color: var(--jarvis-cyan); font-weight: 600; }
+.jx .jx-danger { border-color: rgba(255, 92, 103, .45); color: var(--jarvis-red); }
+.jx .jx-ghost { min-height: 32px; padding: 4px 10px; font-size: 12px; color: var(--jarvis-muted); }
+.jx textarea, .jx input, .jx select {
+  width: 100%;
+  background: rgba(1, 8, 11, .7);
+  border: 1px solid var(--jarvis-line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-height: 40px;
+}
+.jx textarea { resize: vertical; line-height: 1.5; }
+.jx textarea:focus, .jx input:focus, .jx select:focus { outline: none; border-color: var(--jarvis-line-hot); }
+
+/* composer */
+.jx-composer-row { display: grid; grid-template-columns: 2fr repeat(3, minmax(80px, 1fr)) auto; gap: 10px; align-items: end; margin-top: 10px; }
+.jx-composer-row label { display: grid; gap: 4px; font-size: 12px; color: var(--jarvis-muted); }
+
+/* status pill */
+.jx-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid currentColor; white-space: nowrap; }
+.jx-pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.jx-pill.live { color: var(--jarvis-cyan); }
+.jx-pill.live i { animation: jx-pulse 1.4s ease-in-out infinite; }
+.jx-pill.wait { color: var(--jarvis-amber); }
+.jx-pill.ok { color: var(--jarvis-green); }
+.jx-pill.bad { color: var(--jarvis-red); }
+.jx-pill.idle { color: var(--jarvis-muted); }
+@keyframes jx-pulse { 50% { opacity: .25; } }
+
+/* runs list */
+.jx-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.jx-runs a { display: flex; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--jarvis-line); border-radius: 10px; color: inherit; text-decoration: none; }
+.jx-runs a:hover { border-color: var(--jarvis-line-hot); text-decoration: none; }
+.jx-run-title { display: grid; min-width: 0; }
+.jx-run-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jx-run-title small, .jx-run-meta small { color: var(--jarvis-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jx-run-meta { display: grid; justify-items: end; gap: 4px; flex-shrink: 0; }
+
+/* run header */
+.jx-head-top { display: flex; justify-content: space-between; align-items: center; }
+.jx-back { color: var(--jarvis-muted); font-size: 13px; }
+.jx-head h2 { margin: 10px 0 4px; font-family: var(--jarvis-display); font-size: clamp(20px, 3vw, 28px); line-height: 1.2; overflow-wrap: anywhere; }
+.jx-current { margin: 0 0 12px; color: var(--jarvis-cyan); font-family: var(--jarvis-mono); font-size: 13px; overflow-wrap: anywhere; }
+.jx-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 12px; }
+.jx-stats div { border: 1px solid var(--jarvis-line); border-radius: 8px; padding: 8px 10px; }
+.jx-stats dt { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--jarvis-muted); }
+.jx-stats dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; font-size: 17px; }
+.jx-stats dd small { color: var(--jarvis-muted); font-size: 12px; }
+.jx-meter { display: block; height: 3px; background: rgba(102, 230, 255, .12); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.jx-meter i { display: block; height: 100%; background: var(--jarvis-cyan); }
+.jx-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.jx-blocker { border-color: rgba(255, 188, 82, .5); }
+.jx-blocker b { color: var(--jarvis-amber); }
+.jx-blocker p { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.jx-blocker small { color: var(--jarvis-muted); }
+
+/* approvals */
+.jx-approvals { border-color: rgba(255, 188, 82, .6); box-shadow: 0 0 0 1px rgba(255, 188, 82, .15) inset; }
+.jx-approval { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--jarvis-line); }
+.jx-approval:first-of-type { border-top: 0; padding-top: 0; }
+.jx-approval > div { display: flex; gap: 8px; }
+.jx-approval pre, .jx-event pre { margin: 6px 0 0; max-height: 260px; overflow: auto; font-size: 12px; background: rgba(0, 0, 0, .35); padding: 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.jx-approval summary { cursor: pointer; color: var(--jarvis-muted); font-size: 13px; }
+.jx-tag { justify-self: start; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--jarvis-amber); border: 1px solid rgba(255, 188, 82, .5); border-radius: 4px; padding: 1px 6px; }
+
+/* plan + log grid */
+.jx-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+.jx-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.jx-tasks li { display: flex; gap: 10px; align-items: flex-start; }
+.jx-tasks li i { flex: 0 0 14px; height: 14px; margin-top: 3px; border-radius: 50%; border: 1.5px solid var(--jarvis-muted); }
+.jx-tasks li.in_progress i { border-color: var(--jarvis-cyan); background: radial-gradient(circle, var(--jarvis-cyan) 35%, transparent 40%); animation: jx-pulse 1.4s infinite; }
+.jx-tasks li.done i { border-color: var(--jarvis-green); background: var(--jarvis-green); }
+.jx-tasks li.blocked i { border-color: var(--jarvis-red); background: var(--jarvis-red); }
+.jx-tasks li.done b { color: var(--jarvis-muted); }
+.jx-tasks span { display: grid; min-width: 0; }
+.jx-tasks em, .jx-tasks small { font-size: 12px; color: var(--jarvis-muted); font-style: normal; overflow-wrap: anywhere; }
+.jx-tasks em { color: var(--jarvis-amber); }
+.jx-criteria { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.jx-criteria li { display: flex; gap: 8px; font-size: 13px; }
+.jx-criteria b { flex: 0 0 auto; font-family: var(--jarvis-mono); font-size: 12px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--jarvis-muted); color: var(--jarvis-muted); height: fit-content; }
+.jx-criteria li.pass b { color: var(--jarvis-green); border-color: var(--jarvis-green); }
+.jx-criteria li.fail b { color: var(--jarvis-red); border-color: var(--jarvis-red); }
+.jx-criteria span { display: grid; min-width: 0; }
+.jx-criteria small { color: var(--jarvis-muted); overflow-wrap: anywhere; }
+.jx-review { font-size: 13px; color: var(--jarvis-muted); margin: 14px 0 0; }
+.jx-review b { color: var(--jarvis-text); }
+
+.jx-tabs { display: inline-flex; gap: 4px; }
+.jx .jx-tabs button { min-height: 30px; padding: 2px 10px; font-size: 12px; color: var(--jarvis-muted); }
+.jx .jx-tabs button.on { color: var(--jarvis-cyan); border-color: var(--jarvis-line-hot); }
+.jx-log { max-height: 62vh; overflow-y: auto; font-size: 13px; display: grid; align-content: start; }
+.jx-event > button { all: unset; display: grid; grid-template-columns: 18px 88px 1fr; gap: 8px; padding: 5px 2px; cursor: pointer; width: 100%; box-sizing: border-box; border-bottom: 1px solid rgba(102, 230, 255, .06); }
+.jx-event > button:focus-visible { outline: 1px solid var(--jarvis-line-hot); }
+.jx-event i { font-style: normal; text-align: center; color: var(--jarvis-muted); }
+.jx-event time { color: var(--jarvis-muted); font-family: var(--jarvis-mono); font-size: 11px; padding-top: 2px; }
+.jx-event span { min-width: 0; overflow-wrap: anywhere; }
+.jx-event em { font-style: normal; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--jarvis-blue); margin-right: 6px; }
+.jx-event.commit i, .jx-event.check i, .jx-event.change i { color: var(--jarvis-green); }
+.jx-event.deploy i, .jx-event.approval i { color: var(--jarvis-amber); }
+.jx-event.error i, .jx-event.error span { color: var(--jarvis-red); }
+.jx-event.review span, .jx-event.report span { color: var(--jarvis-cyan); }
+.jx-event.tool_result span { color: var(--jarvis-muted); }
+.jx-log-live { display: flex; gap: 8px; align-items: center; padding: 8px 2px; color: var(--jarvis-cyan); font-family: var(--jarvis-mono); font-size: 12px; }
+.jx-log-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--jarvis-cyan); animation: jx-pulse 1.2s infinite; }
+
+/* report */
+.jx-report.ok { border-color: rgba(86, 240, 192, .5); }
+.jx-report.bad { border-color: rgba(255, 92, 103, .5); }
+.jx-report > p { margin: 0 0 8px; font-size: 15px; }
+.jx-report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 20px; }
+.jx-report ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.jx-report li { overflow-wrap: anywhere; margin-bottom: 4px; }
+
+/* thread */
+.jx-thread ul { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; }
+.jx-thread li { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--jarvis-line); max-width: 88%; }
+.jx-thread li.owner { justify-self: end; background: rgba(102, 230, 255, .07); }
+.jx-thread li small { color: var(--jarvis-muted); font-size: 11px; }
+.jx-thread li p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.jx-thread form { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+
+@media (max-width: 900px) {
+  .jx-grid { grid-template-columns: minmax(0, 1fr); }
+  .jx-composer-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .jx-composer-row label:first-child, .jx-composer-row button { grid-column: 1 / -1; }
+  .jx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .jx-log { max-height: 55vh; }
+}
+@media (max-width: 520px) {
+  .jx-card { padding: 12px; }
+  .jx-runs a { flex-direction: column; }
+  .jx-run-meta { justify-items: start; }
+  .jx-thread form { grid-template-columns: 1fr; }
+  .jx-thread li { max-width: 100%; }
+  .jx-event > button { grid-template-columns: 16px 1fr; }
+  .jx-event time { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jx-pill.live i, .jx-tasks li.in_progress i, .jx-log-live i { animation: none; }
+}

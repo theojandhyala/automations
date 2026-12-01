@@ -10,6 +10,7 @@ import Accounts from './pages/Accounts';
 import HudPreview from './pages/HudPreview';
 import CreativeStudio from './pages/CreativeStudio';
 import PromotionMission from './pages/PromotionMission';
+import { AgentHome, AgentRunView } from './pages/Agent';
 import ArcReactorMark from './components/ArcReactorMark';
 import Legal from './pages/Legal';
 import LiveTelemetryBadge from './components/LiveTelemetryBadge';
@@ -21,6 +22,7 @@ const WORKSPACE_ROUTES = [
   { to: '/hq/deadset/overview', index: 'HQ', label: 'DEADSET HQ', short: 'DEADSET', detail: 'Downloads, product and revenue' },
   { to: '/hq/cast/overview', index: 'HQ', label: 'CAST HQ', short: 'CAST', detail: 'Downloads, product and revenue' },
   { to: '/', index: '00', label: 'Command center', short: 'Core', detail: 'Live mission overview', end: true },
+  { to: '/agent', index: 'AI', label: 'Agent runs', short: 'Agent', detail: 'Autonomous goals, live work' },
   { to: '/promote', index: '01', label: 'App missions', short: 'Missions', detail: 'Create the next batch' },
   { to: '/queue', index: '02', label: 'Review queue', short: 'Review', detail: 'Inspect and authorise' },
   { to: '/studio', index: '03', label: 'Feature proof', short: 'Proof', detail: 'Exact screens and assets' },
@@ -29,6 +31,7 @@ const WORKSPACE_ROUTES = [
 
 const WORKSPACE_META: Record<string, { code: string; title: string; detail: string }> = {
   '/deadset': { code: 'HQ', title: 'DEADSET HQ', detail: '90-day flagship focus' },
+  '/agent': { code: 'AI', title: 'Autonomous agent', detail: 'Plan, act, verify and improve until the goal is met' },
   '/promote': { code: '01', title: 'Mission composer', detail: 'Turn an outcome into three native, proof-led posts' },
   '/queue': { code: '02', title: 'Review bay', detail: 'Inspect the exact media, copy and destination' },
   '/studio': { code: '03', title: 'Proof foundry', detail: 'Maintain the verified product-screen library' },
@@ -49,7 +52,9 @@ function Shell({ session }: { session: Session }) {
     if (accounts.error || apps.error) throw accounts.error || apps.error;
     return (apps.data as AppRecord[]).map(app => ({ app, account: (accounts.data as Account[]).find(a => a.app_id === app.id) }));
   }, [], 15000);
-  const meta = WORKSPACE_META[location.pathname] ?? WORKSPACE_META['/promote']!;
+  const meta = WORKSPACE_META[location.pathname]
+    ?? (location.pathname.startsWith('/agent/') ? WORKSPACE_META['/agent'] : undefined)
+    ?? WORKSPACE_META['/promote']!;
 
   return (
     <div className="shell jarvis-shell">
@@ -101,6 +106,8 @@ function Shell({ session }: { session: Session }) {
         <main>
           <Routes>
             <Route path="/deadset" element={<Navigate to="/hq/deadset/overview" replace />} />
+            <Route path="/agent" element={<AgentHome />} />
+            <Route path="/agent/:runId" element={<AgentRunView />} />
             <Route path="/promote" element={<PromotionMission />} />
             <Route path="/queue" element={<Queue />} />
             <Route path="/studio" element={<CreativeStudio />} />

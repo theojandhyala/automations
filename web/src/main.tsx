@@ -13,6 +13,7 @@ import './jarvis-system.css';
 import './protocol-forge.css';
 import './system-views.css';
 import './sovereign-system.css';
+import './agent.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -21,6 +21,15 @@ schedule along the bottom, and a command bar. Clicking an agent opens its
 "brain" — current task, schedule, health, config, logs and outputs. The table
 views are still there behind it, one click away and unchanged.
 
+## Autonomous agent
+
+`/agent` is a persistent execution system: give Jarvis a goal across Slope 26,
+Cast, DEADSET, LifeScore, Reclaim, Afterline or Jarvis itself, and it plans,
+works in the background (Durable Object + D1, resumable after refreshes,
+crashes, rate limits and deploys), has an independent reviewer verify the real
+result, and loops until the acceptance criteria pass or a round/cost/time limit
+is reached. Risky actions pause for approval. See [docs/AGENT.md](docs/AGENT.md).
+
 ## How it fits together
 
 ```
