@@ -7,16 +7,16 @@ export function selectHookTemplate(playbook: CreativePlaybook, artifactId: strin
   const index = [...artifactId].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 3;
   const base = playbook.hookVisualTemplate;
   const candidates = [
-    { searchQuery: 'person black car street casual', context: ['car', 'vehicle'],
-      direction: 'A stylish real person casually getting into or beside a dark car, caught mid-movement. The owner’s beanie/black-car example is the reference feel, not a required BMW badge. No glossy automotive shoot.' },
-    { searchQuery: 'person getting into car candid', context: ['car', 'vehicle'],
-      direction: 'A candid person arriving at or getting into a car, natural clothing and phone-photo framing. The person and moment lead; the car is context.' },
-    { searchQuery: 'person walking street casual outfit', context: ['street', 'walking', 'outdoor', 'pavement', 'sidewalk'],
-      direction: 'A stylish real person in an ordinary street or arrival moment, naturally framed like a personal camera-roll photo. No posed catalogue outfit or fitness campaign.' },
+    { searchQuery: 'person lifting weights candid gym phone photo vertical', groups: [['person', 'man', 'woman', 'people'], ['gym', 'fitness', 'workout'], ['lifting', 'weights', 'barbell', 'dumbbell']],
+      direction: 'A real person mid-set in an ordinary gym, photographed candidly on a phone. The lifter and training moment must be clear at phone size; show real equipment and imperfect everyday gym light. Reject empty rooms, roads, campaign lighting and model poses.' },
+    { searchQuery: 'candid gym mirror selfie workout phone vertical', groups: [['person', 'man', 'woman', 'people'], ['gym', 'fitness', 'workout'], ['selfie', 'mirror', 'phone']],
+      direction: 'A genuine ordinary gym mirror selfie with a visible person and natural phone framing. The gym context must be obvious; reject equipment-only filler, empty spaces and polished campaign poses.' },
+    { searchQuery: 'person resting between sets gym candid vertical', groups: [['person', 'man', 'woman', 'people'], ['gym', 'fitness', 'workout'], ['between sets', 'resting', 'bench', 'weights']],
+      direction: 'A close candid person between sets in a real gym: seated by a bench, checking a phone or catching breath. The person is the subject and the gym equipment proves context. Reject roads, empty gym floors and lifestyle scenery.' },
   ];
   const selected = candidates[index]!;
   return { ...base, id: DEADSET_NATIVE_TEMPLATE, searchQuery: selected.searchQuery,
-    requiredAltTermGroups: [['person', 'man', 'woman', 'people'], selected.context],
+    requiredAltTermGroups: selected.groups,
     direction: selected.direction, gateLabel: 'candid person-led opener',
   };
 }

@@ -4,12 +4,14 @@ import type { OwnerSession as Session } from './lib/supabase';
 import { supabase } from './lib/supabase';
 import Login from './components/Login';
 import CommandCenter from './pages/CommandCenter';
+import Portfolio from './pages/Portfolio';
 import AppHQ from './pages/AppHQ';
 import Queue from './pages/Queue';
 import Accounts from './pages/Accounts';
 import HudPreview from './pages/HudPreview';
 import CreativeStudio from './pages/CreativeStudio';
 import PromotionMission from './pages/PromotionMission';
+import Slope26Analytics from './pages/Slope26Analytics';
 import ArcReactorMark from './components/ArcReactorMark';
 import Legal from './pages/Legal';
 import LiveTelemetryBadge from './components/LiveTelemetryBadge';
@@ -20,11 +22,12 @@ import type { Account, App as AppRecord } from './lib/types';
 const WORKSPACE_ROUTES = [
   { to: '/hq/deadset/overview', index: 'HQ', label: 'DEADSET HQ', short: 'DEADSET', detail: 'Downloads, product and revenue' },
   { to: '/hq/cast/overview', index: 'HQ', label: 'CAST HQ', short: 'CAST', detail: 'Downloads, product and revenue' },
-  { to: '/', index: '00', label: 'Command center', short: 'Core', detail: 'Live mission overview', end: true },
+  { to: '/operations', index: '00', label: 'Automation control', short: 'Core', detail: 'Live mission overview', end: true },
   { to: '/promote', index: '01', label: 'App missions', short: 'Missions', detail: 'Create the next batch' },
   { to: '/queue', index: '02', label: 'Review queue', short: 'Review', detail: 'Inspect and authorise' },
   { to: '/studio', index: '03', label: 'Feature proof', short: 'Proof', detail: 'Exact screens and assets' },
   { to: '/accounts', index: '04', label: 'TikTok links', short: 'Uplinks', detail: 'Account connections' },
+  { to: '/slope26', index: 'S26', label: 'Slope 26 analytics', short: 'S26', detail: 'Mountain activity and game stats' },
 ] as const;
 
 const WORKSPACE_META: Record<string, { code: string; title: string; detail: string }> = {
@@ -33,6 +36,7 @@ const WORKSPACE_META: Record<string, { code: string; title: string; detail: stri
   '/queue': { code: '02', title: 'Review bay', detail: 'Inspect the exact media, copy and destination' },
   '/studio': { code: '03', title: 'Proof foundry', detail: 'Maintain the verified product-screen library' },
   '/accounts': { code: '04', title: 'Channel uplink', detail: 'Connect each app to its correct TikTok identity' },
+  '/slope26': { code: 'S26', title: 'Slope 26 intelligence', detail: 'Live mountain activity and game statistics' },
 };
 
 /**
@@ -70,8 +74,9 @@ function Shell({ session }: { session: Session }) {
           <small>Deadset · Cast · LifeScore standby</small>
         </div>
         <nav>
+          <NavLink to="/" end><i>◈</i><span><b>Portfolio</b><small>All your businesses</small></span><em>›</em></NavLink>
           {WORKSPACE_ROUTES.map((item) => (
-            <NavLink to={item.to} end={item.to === '/'} key={item.to}>
+            <NavLink to={item.to} end={item.to === '/operations'} key={item.to}>
               <i>{item.index}</i>
               <span><b>{item.label}</b><small>{item.detail}</small></span>
               <em>›</em>
@@ -105,6 +110,7 @@ function Shell({ session }: { session: Session }) {
             <Route path="/queue" element={<Queue />} />
             <Route path="/studio" element={<CreativeStudio />} />
             <Route path="/accounts" element={<Accounts />} />
+            <Route path="/slope26" element={<Slope26Analytics />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
@@ -118,7 +124,8 @@ function Shell({ session }: { session: Session }) {
 function CommandDock() {
   return (
     <nav className="command-dock" aria-label="JARVIS workspaces">
-      {WORKSPACE_ROUTES.filter(item => item.to !== '/').map((item) => (
+      <NavLink to="/" end><i>◈</i><span>Portfolio</span></NavLink>
+      {WORKSPACE_ROUTES.map((item) => (
         <NavLink to={item.to} key={item.to}><i>{item.index}</i><span>{item.short}</span></NavLink>
       ))}
     </nav>
@@ -151,7 +158,7 @@ export default function App() {
 
   return (
     <LiveSyncProvider>
-      {location.pathname.startsWith('/hq/') ? <Routes><Route path="/hq/:app/:section" element={<AppHQ />} /><Route path="/hq/:app" element={<AppHQ />} /></Routes> : location.pathname === '/' ? (
+      {location.pathname.startsWith('/hq/') ? <Routes><Route path="/hq/:app/:section" element={<AppHQ />} /><Route path="/hq/:app" element={<AppHQ />} /></Routes> : location.pathname === '/' ? <Portfolio /> : location.pathname === '/operations' ? (
         <>
           <CommandCenter />
           <CommandDock />

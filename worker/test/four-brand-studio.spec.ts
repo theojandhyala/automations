@@ -50,6 +50,6 @@ describe('four brand release boundaries',()=>{
   expect(safeNewBrandHook('Your next step can be small')).toBe(true);
   const html=brandSlideHtml('lifescore',0,'<script>bad</script>','context',['one'], 'https://example.test/proof','https://example.test/logo');
   expect(html).not.toContain('<script>bad');expect(html).toContain('&lt;script&gt;');
-  expect(brandSlideHtml('reclaim',1,'hook','context',[],'x','y')).toContain('APP PREVIEW · EXAMPLE DATA');
+  expect(brandSlideHtml('reclaim',2,'hook','context',[],'x','y')).toContain('APP PREVIEW · EXAMPLE DATA');
  });
 });

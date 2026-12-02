@@ -23,7 +23,10 @@ type OptionalSecret =
   | 'TIKTOK_BUSINESS_REDIRECT_URI';
 
 export type Env = Widen<Omit<WorkerEnv, OptionalSecret>> &
-  Partial<Pick<Widen<WorkerEnv>, OptionalSecret>>;
+  Partial<Pick<Widen<WorkerEnv>, OptionalSecret>> & {
+    SLOPE26_READ_TOKEN?: string;
+    SLOPE26_API?: { fetch(request: Request): Promise<Response> };
+  };
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 

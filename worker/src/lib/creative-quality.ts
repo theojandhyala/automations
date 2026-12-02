@@ -146,7 +146,8 @@ export function assessCreativeQuality(input: CreativeQualityInput): CreativeQual
     const visualBlocker = signedReview?.pass === true ? null : nativeVisualReviewBlocker(input);
     if (visualBlocker) blockers.push(visualBlocker);
   }
-  if (input.mediaType === 'photo' && manifest.format === 'two_slide_photo_carousel') {
+  if (input.mediaType === 'photo' && manifest.format === 'two_slide_photo_carousel'
+    && !WELLBEING_PROOF_KEYS[String(manifest.app_slug)]) {
     const slides = Array.isArray(manifest.slides) ? manifest.slides : [];
     if (slides.length !== 2) blockers.push('Native carousel format requires exactly two planned slides.');
     if (input.photoUrls && input.photoUrls.length !== 2) blockers.push('Attach exactly two final slides in posting order.');
@@ -193,34 +194,33 @@ export function assessCreativeQuality(input: CreativeQualityInput): CreativeQual
       }
     }
 
-    // LifeScore and Reclaim are useful, app-led editorial formats. They may
-    // never use a generic wellbeing claim in place of real product evidence.
-    // This repeats the renderer's intent at the release boundary, where a
-    // manually changed database row is otherwise capable of bypassing it.
-    const wellbeingProofKeys = WELLBEING_PROOF_KEYS[String(manifest.app_slug)];
-    if (wellbeingProofKeys) {
-      const slides = Array.isArray(manifest.slides) ? manifest.slides as Array<{ role?: unknown; app_asset_key?: unknown }> : [];
-      const production = manifest.production as {
-        feature_asset?: { id?: unknown; source_kind?: unknown; composition?: unknown };
-      } | undefined;
-      const truth = typeof manifest.product_truth === 'string' ? manifest.product_truth.trim() : '';
-      if (!truth || truth.length < 24) blockers.push('Record the specific, truthful product context before releasing a wellbeing-app post.');
-      if (!wellbeingProofKeys.includes(String(manifest.feature))) blockers.push('Use a registered first-party app feature for this account.');
-      if (slides.length !== 2 || slides[0]?.role !== 'hook' || slides[1]?.role !== 'feature_proof'
-        || !wellbeingProofKeys.includes(String(slides[1]?.app_asset_key))) {
-        blockers.push('Wellbeing-app posts need a relatable hook followed by the registered app proof.');
-      }
-      if (production?.feature_asset?.source_kind !== 'owner_upload' || production.feature_asset.composition !== 'app_screen'
-        || typeof production.feature_asset.id !== 'string' || !production.feature_asset.id) {
-        blockers.push('Wellbeing-app posts need a recorded owner-uploaded app screen as their proof.');
-      }
-      if (WELLBEING_APP_CLAIMS.test(`${hook} ${caption}`)) {
-        blockers.push('Remove medical, recovery-outcome, or guaranteed-result claims from wellbeing-app creative.');
-      }
-      if (/\b(?:download|install|available now|on the app store)\b/i.test(`${hook} ${caption}`)
-        && manifest.release_context === 'preview; no availability claims') {
-        blockers.push('Preview creative cannot claim the wellbeing app is publicly available.');
-      }
+  }
+  // LifeScore and Reclaim need an actual human moment before their app proof.
+  // This is evaluated independently of the generic two-slide route so a
+  // manually edited legacy carousel cannot silently downgrade the story.
+  const wellbeingProofKeys = WELLBEING_PROOF_KEYS[String(manifest.app_slug)];
+  if (input.mediaType === 'photo' && wellbeingProofKeys) {
+    const slides = Array.isArray(manifest.slides) ? manifest.slides as Array<{ role?: unknown; app_asset_key?: unknown }> : [];
+    const production = manifest.production as {
+      feature_asset?: { id?: unknown; source_kind?: unknown; composition?: unknown };
+    } | undefined;
+    const truth = typeof manifest.product_truth === 'string' ? manifest.product_truth.trim() : '';
+    if (!truth || truth.length < 24) blockers.push('Record the specific, truthful product context before releasing a wellbeing-app post.');
+    if (!wellbeingProofKeys.includes(String(manifest.feature))) blockers.push('Use a registered first-party app feature for this account.');
+    if (manifest.format !== 'wellbeing_story_carousel' || slides.length !== 3 || slides[0]?.role !== 'hook'
+      || slides[1]?.role !== 'relatable_context' || slides[2]?.role !== 'feature_proof'
+      || !wellbeingProofKeys.includes(String(slides[2]?.app_asset_key))) {
+      blockers.push('Wellbeing-app posts need a relatable hook, an honest context slide, then the registered app proof.');
+    }
+    if (input.photoUrls && input.photoUrls.length !== 3) blockers.push('Wellbeing-app story posts require exactly three final slides.');
+    if (production?.feature_asset?.source_kind !== 'owner_upload' || production.feature_asset.composition !== 'app_screen'
+      || typeof production.feature_asset.id !== 'string' || !production.feature_asset.id) {
+      blockers.push('Wellbeing-app posts need a recorded owner-uploaded app screen as their proof.');
+    }
+    if (WELLBEING_APP_CLAIMS.test(`${hook} ${caption}`)) blockers.push('Remove medical, recovery-outcome, or guaranteed-result claims from wellbeing-app creative.');
+    if (/\b(?:download|install|available now|on the app store)\b/i.test(`${hook} ${caption}`)
+      && manifest.release_context === 'preview; no availability claims') {
+      blockers.push('Preview creative cannot claim the wellbeing app is publicly available.');
     }
   }
   if (manifest.format === DEADSET_LONGFORM) {

@@ -31,17 +31,17 @@ describe('native creative quality gate', () => {
     expect(result.score).toBeGreaterThanOrEqual(75);
   });
 
-  it('requires LifeScore and Reclaim posts to prove a registered feature without health claims', () => {
+  it('requires LifeScore and Reclaim stories to prove a registered feature without health claims', () => {
     const valid = assessCreativeQuality({
       hook: 'Stop trying to perfect every single day',
       caption: 'A small check-in for the day you actually had.',
       hashtags: ['lifescore', 'dailyroutine', 'habits'],
       mediaType: 'photo',
       assetManifest: {
-        app_slug: 'lifescore', format: 'two_slide_photo_carousel', feature: 'studio_proof_v1',
+        app_slug: 'lifescore', format: 'wellbeing_story_carousel', feature: 'studio_proof_v1',
         product_truth: 'LifeScore tracks a daily picture across routine areas; it is not a medical assessment.',
         release_context: 'preview; no availability claims',
-        slides: [{ role: 'hook' }, { role: 'feature_proof', app_asset_key: 'studio_proof_v1' }],
+        slides: [{ role: 'hook' }, { role: 'relatable_context' }, { role: 'feature_proof', app_asset_key: 'studio_proof_v1' }],
         production: { feature_asset: { id: 'owned-life-score-screen', source_kind: 'owner_upload', composition: 'app_screen' } },
       },
     });
@@ -53,9 +53,9 @@ describe('native creative quality gate', () => {
       hashtags: ['reclaim', 'checkin', 'reflection'],
       mediaType: 'photo',
       assetManifest: {
-        app_slug: 'reclaim', format: 'two_slide_photo_carousel', feature: 'unknown',
+        app_slug: 'reclaim', format: 'wellbeing_story_carousel', feature: 'unknown',
         product_truth: '', release_context: 'preview; no availability claims',
-        slides: [{ role: 'hook' }, { role: 'feature_proof', app_asset_key: 'unknown' }],
+        slides: [{ role: 'hook' }, { role: 'relatable_context' }, { role: 'feature_proof', app_asset_key: 'unknown' }],
         production: { feature_asset: { id: 'third-party', source_kind: 'remote_url', composition: 'phone_mockup' } },
       },
     });

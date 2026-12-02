@@ -21,7 +21,8 @@ describe('cloud preparation safety',()=>{
  it('does not recycle a rejected Cast topic under a new artifact id',()=>{
   const first=planCastEditorial([],1)[0]!;
   for(const status of ['draft','failed','rejected']) {
-   const next=planCastEditorial([{hook:first.hook,status,asset_manifest:{editorial_id:first.id,visual_review:{pass:false}}}],1);
+   const recent={hook:first.hook,status,asset_manifest:{editorial_id:first.id,visual_review:{pass:false}}};
+   const next=planCastEditorial([recent],1);
    expect(next[0]?.id).not.toBe(first.id);
   }
  });

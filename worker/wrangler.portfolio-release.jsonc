@@ -1,0 +1,73 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "automations",
+  "main": ".portfolio-release/index.mjs",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The dashboard SPA is served from the same Worker as the API, so there is
+  // one deploy and no CORS.
+  "assets": {
+    "directory": "../.jarvis-release",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/media/*"]
+  },
+
+  // The dispatcher wakes every minute and claims whatever is due. Handlers are
+  // expected to be short; anything long-running should chunk itself across runs.
+  "kv_namespaces": [
+    { "binding": "HQ_DATA", "id": "60862cecd4b04329ab0b2ea25e4bcc75" },
+    { "binding": "DEADSET_BASELINE", "id": "48433907f95c443687f31fc2343a8c55" }
+  ],
+  "services": [
+    { "binding": "SLOPE26_API", "service": "afterline-api" }
+  ],
+  "r2_buckets": [
+    { "binding": "SOCIAL_MEDIA", "bucket_name": "jarvis-social-media" }
+  ],
+  "d1_databases": [
+    {"binding":"MYSEASON_DATA","database_name":"myseason-directory","database_id":"eb9637fb-8a1a-4413-898c-076cd2e9b174"},
+    { "binding":"STUDIO_DATA", "database_name":"unrivalled-studio-production", "database_id":"5ec79f64-149a-403b-9a86-6a2a287b2f5b" },
+    { "binding":"SLOPE26_DATA", "database_name":"afterline-prod", "database_id":"6060cd53-a882-4d2d-b34e-c4fe11baf541" },
+    { "binding": "OPERATIONS_DB", "database_name": "jarvis-operations", "database_id": "efece047-884b-4b47-a5f1-f16e496a9b6d", "migrations_dir": "migrations" }
+  ],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+
+  // Structured JSON logs, queryable in the Workers dashboard. Every log line
+  // the worker emits goes through src/lib/log.ts so the fields stay consistent.
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+
+  // In-process open-source model inference. The Free plan hard-stops at its
+  // daily allowance, so this does not need a paid provider API key.
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  },
+
+  // Each session renders both carousel slides and closes immediately so paid
+  // Browser Run time cannot leak through the idle timeout.
+  "browser": {
+    "binding": "BROWSER"
+  },
+
+  // Non-secret config. Secrets are set with `wrangler secret put` -- see README.
+  "vars": {
+    "SUPABASE_URL": "https://ewmgvujlqvdctzryfbid.supabase.co",
+    "ACCESS_TEAM_DOMAIN": "https://rough-lake-8828.cloudflareaccess.com",
+    "ACCESS_AUD": "eae3fa757c1565b68b037fdd8932c603c22a21a82c1f023702b3d44e8bb83f3d",
+    "PUBLIC_BASE_URL": "https://automations.theojandhyala.workers.dev",
+    "TIKTOK_PUBLISH_PROVIDER": "business_accounts",
+    "TIKTOK_REVIEW_STATE": "approved",
+    "TIKTOK_BUSINESS_CLIENT_ID": "7682672173772718101",
+    "TIKTOK_BUSINESS_AUTH_URL": "https://www.tiktok.com/v2/auth/authorize?client_key=7682672173772718101&scope=user.info.basic%2Cuser.info.username%2Cuser.info.stats%2Cuser.info.profile%2Cuser.account.type%2Cuser.insights%2Cvideo.list%2Cvideo.insights%2Ccomment.list%2Ccomment.list.manage%2Cvideo.publish%2Cvideo.upload%2Cbiz.spark.auth%2Cdiscovery.search.words&response_type=code&redirect_uri=https%3A%2F%2Fautomations.theojandhyala.workers.dev%2Fapi%2Ftiktok%2Fcallback%2F",
+    "TIKTOK_BUSINESS_REDIRECT_URI": "https://automations.theojandhyala.workers.dev/api/tiktok/callback/",
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV3bWd2dWpscXZkY3R6cnlmYmlkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgxMTM3ODMsImV4cCI6MjEwMzY4OTc4M30.sQBCfLDKp6u2ER7ANxnt_stCkbx6qXPWt2UcXo0bw_U",
+    "OWNER_EMAIL": "theojandhyala@icloud.com"
+  }
+}

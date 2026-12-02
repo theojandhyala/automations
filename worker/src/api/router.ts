@@ -1,3 +1,5 @@
+import { slopeReport } from '../lib/slope-report';
+import { portfolioSummary, portfolioPeople, portfolioApps } from '../lib/portfolio';
 import { handleCloudStudio, postingHealth } from '../lib/cloud-studio';
 import { readOwnerData } from '../lib/owner-data';
 import { importNativePost } from '../lib/native-post-import';
@@ -334,6 +336,23 @@ export async function handleApi(req: Request, env: Env, ctx: ExecutionContext): 
 
   if (path === '/me' && req.method === 'GET') {
     return json({ email: owner });
+  }
+
+  if (path === '/portfolio' && req.method === 'GET') {
+    return new Response(JSON.stringify(await portfolioSummary(env)), { headers: { 'Content-Type':'application/json', 'Cache-Control':'private, no-store' } });
+  }
+  const peopleRoute = path.match(/^\/portfolio\/([a-z0-9-]+)\/people$/);
+  if (peopleRoute && req.method === 'GET') {
+    if (!portfolioApps.some(app => app.id === peopleRoute[1])) return json({error:'Unknown app'},404);
+    try { return new Response(JSON.stringify(await portfolioPeople(env,peopleRoute[1]!,url)), { headers:{'Content-Type':'application/json','Cache-Control':'private, no-store'} }); }
+    catch { return json({error:'Account directory could not refresh. Check source access and retry.'},502); }
+  }
+
+  if (path === '/slope26/analytics' && req.method === 'GET') {
+    const payload = await slopeReport(env);
+    return new Response(JSON.stringify(payload), {
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store' },
+    });
   }
 
   if (path === '/handlers' && req.method === 'GET') {
