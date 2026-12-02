@@ -44,7 +44,7 @@ export async function slopeReport(env: Env) {
       "SELECT (SELECT COUNT(*) FROM friendships WHERE status='accepted') friendLinks,(SELECT COUNT(*) FROM friendships WHERE status='pending') pendingRequests,(SELECT COUNT(*) FROM challenges WHERE status='open' AND expires_at>datetime('now')) openChallenges,(SELECT COUNT(*) FROM ranked_matches) rankedMatches,COUNT(*) rankedRiders,COALESCE(SUM(wins),0) rankedWins,COALESCE(SUM(losses),0) rankedLosses,COALESCE(SUM(draws),0) rankedDraws FROM ranked_ratings",
     ),
     one<{ online: number; riding: number }>(
-      "SELECT COUNT(*) online,COALESCE(SUM(course_id IS NOT NULL),0) riding FROM rider_presence WHERE seen_at >= ?",
+      "SELECT COUNT(*) online,COALESCE(SUM(COALESCE(course_id, '') <> ''),0) riding FROM rider_presence WHERE seen_at >= ?",
       Date.now() - 120000,
     ),
     one<{ n: number }>(

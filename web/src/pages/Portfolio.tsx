@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, supabase } from "../lib/supabase";
+import ArcReactorMark from "../components/ArcReactorMark";
+import PortfolioReactor from "../components/PortfolioReactor";
 import "./portfolio.css";
 
 type Metric = { label: string; value: number | null; note: string };
@@ -15,6 +17,7 @@ type Business = {
   status: string;
   capturedAt: string | null;
   metrics: Metric[];
+  activity?: { label: string; days: { day: string; count: number }[] } | null;
   issue: string | null;
   workspace?: string;
   website?: string;
@@ -26,6 +29,19 @@ type Person = {
   detail?: string;
   email?: string;
   joined: string | number;
+  lastSeen?: number | null;
+  savedBests?: number;
+  topScore?: number | null;
+  rankRating?: number | null;
+  rankedWins?: number | null;
+  level?: number;
+  grit?: number;
+  experience?: string | null;
+  onboarded?: boolean;
+  profilePro?: boolean;
+  stage?: string;
+  updated?: number;
+  enquiries?: number;
 };
 type People = {
   rows: Person[];
@@ -35,6 +51,28 @@ type People = {
   issue?: string;
   capturedAt?: string;
 };
+const brandArtwork: Record<string, string> = {
+  deadset: "/brand/deadset-lockup.png",
+  cast: "/brand/portfolio/cast.webp",
+  slope26: "/brand/portfolio/slope26.webp",
+  unrivalled: "/brand/portfolio/unrivalled.webp",
+  lifescore: "/brand/portfolio/lifescore.webp",
+  reclaim: "/brand/portfolio/reclaim.webp",
+  myseason: "/brand/portfolio/myseason.webp",
+  genius: "/brand/portfolio/genius.webp",
+  kifaru: "/brand/portfolio/kifaru.webp",
+  spirulina: "/brand/portfolio/spirulina.webp",
+};
+
+function BusinessArt({ app }: { app: Business }) {
+  const asset = brandArtwork[app.id];
+  return (
+    <div className="pf-brand-art" aria-hidden="true">
+      {asset ? <img src={asset} alt="" /> : <span>{app.mark}</span>}
+    </div>
+  );
+}
+
 const fmt = (v: number | null) =>
   v == null ? "—" : new Intl.NumberFormat("en-GB").format(v);
 const time = (v: string) =>
@@ -64,12 +102,100 @@ function joined(v: string | number) {
         year: "numeric",
       });
 }
-export default function Portfolio({ preview = false }: { preview?: boolean }) {
+type Column = { label: string; value: (person: Person) => string };
+
+function directoryColumns(app: string, tab: string): Column[] {
+  if (app === "slope26")
+    return [
+      { label: "Rider title", value: (p) => p.detail || "—" },
+      { label: "Saved bests", value: (p) => fmt(p.savedBests ?? null) },
+      { label: "Top score", value: (p) => fmt(p.topScore ?? null) },
+      { label: "Rating", value: (p) => fmt(p.rankRating ?? null) },
+      { label: "Ranked wins", value: (p) => fmt(p.rankedWins ?? null) },
+      {
+        label: "Last heartbeat",
+        value: (p) =>
+          p.lastSeen
+            ? `${joined(p.lastSeen)} · ${time(new Date(p.lastSeen).toISOString())}`
+            : "—",
+      },
+    ];
+  if (app === "unrivalled")
+    return [
+      { label: "Company", value: (p) => p.detail || "—" },
+      { label: "Email", value: (p) => p.email || "—" },
+      tab === "projects"
+        ? { label: "Enquiry status", value: (p) => p.stage || "—" }
+        : { label: "Enquiries", value: (p) => fmt(p.enquiries ?? null) },
+      { label: "Updated", value: (p) => (p.updated ? joined(p.updated) : "—") },
+    ];
+  const columns: Column[] = [
+    { label: "Display name", value: (p) => p.detail || "—" },
+  ];
+  if (app === "deadset")
+    columns.push(
+      { label: "Level", value: (p) => fmt(p.level ?? null) },
+      { label: "Grit points", value: (p) => fmt(p.grit ?? null) },
+    );
+  if (app === "cast")
+    columns.push(
+      { label: "Experience", value: (p) => p.experience || "—" },
+      {
+        label: "Onboarded",
+        value: (p) =>
+          p.onboarded === undefined ? "—" : p.onboarded ? "Yes" : "No",
+      },
+      {
+        label: "Profile plan",
+        value: (p) =>
+          p.profilePro === undefined ? "—" : p.profilePro ? "Pro" : "Free",
+      },
+    );
+  return columns;
+}
+
+function ActivityChart({
+  activity,
+}: {
+  activity: NonNullable<Business["activity"]>;
+}) {
+  const max = Math.max(1, ...activity.days.map(({ count }) => count));
+  return (
+    <section className="pf-panel pf-activity">
+      <div className="pf-section-heading">
+        <h2>{activity.label}</h2>
+        <span>Daily counts · UTC</span>
+      </div>
+      <ol className="pf-chart">
+        {activity.days.map(({ day, count }) => (
+          <li
+            key={day}
+            aria-label={`${day}: ${count}`}
+            title={`${day}: ${count}`}
+          >
+            <span>{fmt(count)}</span>
+            <i
+              style={
+                { "--activity": `${(count / max) * 100}%` } as CSSProperties
+              }
+            />
+            <small>{day.slice(-2)}</small>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+export default function Portfolio() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<Payload | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const [people, setPeople] = useState<People | null>(null),
+  const [directory, setDirectory] = useState<{
+      scope: string;
+      data: People;
+    } | null>(null),
     [peopleError, setPeopleError] = useState(""),
     [peopleLoading, setPeopleLoading] = useState(false);
   const [filter, setFilter] = useState(""),
@@ -78,9 +204,12 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
     [offset, setOffset] = useState(0);
   const [tab, setTab] = useState("overview");
   const selected = params.get("app") ?? "all";
+  const directoryScope = `${selected}/${tab}/${offset}/${search}`;
+  const people = directory?.scope === directoryScope ? directory.data : null;
   const flight = useRef(false),
     generation = useRef(0);
   const selectedApp = data?.apps.find((a) => a.id === selected);
+  const columns = directoryColumns(selected, tab);
   async function refresh() {
     if (flight.current) return;
     flight.current = true;
@@ -119,7 +248,7 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
     return () => clearTimeout(timer);
   }, [query]);
   useEffect(() => {
-    setPeople(null);
+    setDirectory(null);
     setPeopleError("");
     setOffset(0);
     setQuery("");
@@ -129,6 +258,7 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
     const version = ++generation.current;
     if (selected === "all" || (tab !== "people" && tab !== "projects")) return;
     let loading = false;
+    setPeopleError("");
     async function load() {
       if (loading || document.visibilityState === "hidden") return;
       loading = true;
@@ -138,7 +268,7 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
           `/portfolio/${encodeURIComponent(selected)}/people?view=${tab}&offset=${offset}&q=${encodeURIComponent(search)}`,
         );
         if (version === generation.current) {
-          setPeople(result);
+          setDirectory({ scope: directoryScope, data: result });
           setPeopleError("");
         }
       } catch (e) {
@@ -157,9 +287,11 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
       clearInterval(timer);
       ++generation.current;
     };
-  }, [selected, tab, offset, search]);
+  }, [selected, tab, offset, search, directoryScope]);
   function choose(id: string) {
+    if (id === selected) return;
     setParams(id === "all" ? {} : { app: id });
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
   const apps = data?.apps ?? [],
     connected = apps.filter((a) => a.status === "connected").length;
@@ -172,8 +304,9 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
   return (
     <div
       className="portfolio"
+      data-business={selectedApp?.id}
       style={
-        { "--app-accent": selectedApp?.color ?? "#d5f394" } as CSSProperties
+        { "--app-accent": selectedApp?.color ?? "#7ceaff" } as CSSProperties
       }
     >
       <a href="#portfolio-main" className="pf-skip">
@@ -181,22 +314,20 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
       </a>
       <aside className="pf-sidebar">
         <Link to="/" className="pf-brand">
-          <span className="pf-logo">
-            j<span>・</span>
-          </span>
+          <ArcReactorMark size={48} />
           <b>
-            jarvis<span>OWNER WORKSPACE</span>
+            J.A.R.V.I.S.<span>OWNER CONSOLE</span>
           </b>
         </Link>
         <button
           className={`pf-all ${selected === "all" ? "active" : ""}`}
+          aria-pressed={selected === "all"}
           onClick={() => choose("all")}
         >
-          <span>◈</span> Portfolio overview <i>{apps.length || "—"}</i>
+          <span aria-hidden="true">◈</span> Command deck{" "}
+          <i>{apps.length || "—"}</i>
         </button>
-        <div className="pf-list-label">
-          YOUR BUSINESSES <span>↙</span>
-        </div>
+        <div className="pf-list-label">BUSINESS NETWORK</div>
         <input
           className="pf-filter"
           aria-label="Find a business"
@@ -209,6 +340,7 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
             <button
               key={a.id}
               className={selected === a.id ? "active" : ""}
+              aria-pressed={selected === a.id}
               onClick={() => choose(a.id)}
               style={{ "--mark-color": a.color } as CSSProperties}
             >
@@ -259,11 +391,14 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
       </aside>
       <main id="portfolio-main" className="pf-main">
         <header className="pf-topbar">
-          <span>
-            WORKSPACE <i>/</i> {selectedApp?.name ?? "All businesses"}
+          <Link to="/" className="pf-mobile-brand">
+            <ArcReactorMark size={31} /> J.A.R.V.I.S.
+          </Link>
+          <span className="pf-breadcrumb">
+            J.A.R.V.I.S. <i>/</i> {selectedApp?.name ?? "Command deck"}
           </span>
           <div>
-            <span className="pf-private">◌ Private</span>
+            <span className="pf-private">Owner session</span>
             <button onClick={() => void refresh()} disabled={busy}>
               {busy ? "Refreshing…" : "↻ Refresh"}
             </button>
@@ -284,64 +419,67 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
             ))}
           </select>
         </div>
-        <section className="pf-heading">
-          <div>
+        <section
+          className={`pf-heading${selectedApp ? " pf-heading-detail" : ""}`}
+        >
+          <div className="pf-hero-content" key={selected}>
             <p className="pf-eyebrow">
-              {selectedApp
-                ? `${selectedApp.category} / BUSINESS INTELLIGENCE`
-                : "THE BIG PICTURE"}
+              {selectedApp ? selectedApp.category : "J.A.R.V.I.S. / PORTFOLIO"}
             </p>
             <h1>
               {selectedApp ? (
                 selectedApp.name
               ) : (
                 <>
-                  Everything you’re
-                  <br />
-                  building. <em>In view.</em>
+                  Command <em>deck</em>
                 </>
               )}
             </h1>
             <p>
               {selectedApp?.detail ??
-                "Your products, people and progress. One place to see what needs you."}
+                "Monitor your businesses, people and live data."}
             </p>
-          </div>
-          <div className="pf-sync">
-            <span
-              className={`pf-dot ${error ? "error" : data ? "connected" : ""}`}
-            />
-            <div>
-              <b>
-                {error
-                  ? "Refresh interrupted"
-                  : busy
-                    ? "Syncing sources"
-                    : data
-                      ? "Automatic refresh"
-                      : "Connecting sources"}
-              </b>
-              <small>
-                {data
-                  ? `Last checked ${time(data.capturedAt)} · UK`
-                  : "Waiting for source response"}
-                <br />
-                Every 30 seconds while visible
-              </small>
+            {!selectedApp && (
+              <div className="pf-hero-actions">
+                {data && (
+                  <a href="#business-network" className="pf-primary">
+                    Business network <span aria-hidden="true">↓</span>
+                  </a>
+                )}
+                <Link to="/operations">
+                  Automation control <span aria-hidden="true">↗</span>
+                </Link>
+              </div>
+            )}
+            <div className="pf-sync" role="status">
+              <span
+                className={`pf-dot ${error ? "error" : data ? "connected" : ""}`}
+              />
+              <div>
+                <b>
+                  {error
+                    ? "Sync interrupted"
+                    : busy
+                      ? "Syncing data"
+                      : data
+                        ? "Auto-sync / 30s while visible"
+                        : "Connecting sources"}
+                </b>
+                {data && <small>Last checked {time(data.capturedAt)} UK</small>}
+              </div>
             </div>
           </div>
+          {selectedApp ? (
+            <BusinessArt app={selectedApp} />
+          ) : (
+            <PortfolioReactor statuses={apps.map((app) => app.status)} />
+          )}
         </section>
         {error && (
           <div className="pf-alert" role="alert">
             <b>Portfolio could not refresh.</b> {error}{" "}
             {data && "Showing the last successful response."}
             <button onClick={() => void refresh()}>Retry</button>
-          </div>
-        )}
-        {preview && (
-          <div className="pf-alert">
-            Development preview · source errors and empty states use the real
-            API response.
           </div>
         )}
         {!data && !error && (
@@ -374,24 +512,18 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                     : "No errors in connected sources"}
                 </p>
               </article>
-              <article className="pf-summary-note">
-                <span>YOUR NEXT MOVE</span>
-                <h3>
-                  See the people
-                  <br />
-                  behind the numbers.
-                </h3>
-                <p>
-                  Select a business to explore its account directory and
-                  reporting.
-                </p>
-              </article>
             </section>
-            <div className="pf-section-heading">
-              <h2>
-                Your portfolio <span>{apps.length}</span>
-              </h2>
-              <span>REAL SOURCES. CLEAR STATUS.</span>
+            <div
+              className="pf-section-heading pf-network-heading"
+              id="business-network"
+              tabIndex={-1}
+            >
+              <h2>Business network</h2>
+              <span className="pf-legend">
+                <i className="pf-dot connected" /> Connected{" "}
+                <i className="pf-dot stale" /> Delayed or error{" "}
+                <i className="pf-dot" /> No feed
+              </span>
             </div>
             <section className="pf-grid">
               {apps.map((a) => (
@@ -402,7 +534,15 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                   style={{ "--card-accent": a.color } as CSSProperties}
                 >
                   <div className="pf-card-top">
-                    <span className="pf-card-mark">{a.mark}</span>
+                    <span className="pf-card-mark" aria-hidden="true">
+                      {brandArtwork[a.id] &&
+                      a.id !== "deadset" &&
+                      a.id !== "reclaim" ? (
+                        <img src={brandArtwork[a.id]} alt="" loading="lazy" />
+                      ) : (
+                        a.mark
+                      )}
+                    </span>
                     <span className={`pf-state ${a.status}`}>
                       <i />
                       {statusName(a.status)}
@@ -420,7 +560,11 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                       ))
                     ) : (
                       <div className="pf-card-empty">
-                        <b>Awaiting connection</b>
+                        <b>
+                          {a.status === "error"
+                            ? "Source unavailable"
+                            : "Awaiting connection"}
+                        </b>
                         <small>{a.source}</small>
                       </div>
                     )}
@@ -450,15 +594,18 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                 <button
                   key={t}
                   className={tab === t ? "active" : ""}
+                  aria-pressed={tab === t}
                   onClick={() => setTab(t)}
                 >
                   {t === "people"
                     ? selected === "unrivalled"
                       ? "Clients"
                       : "People"
-                    : t === "projects" ? "Enquiries" : t === "workspace"
-                      ? "Full analytics"
-                      : "Overview"}
+                    : t === "projects"
+                      ? "Enquiries"
+                      : t === "workspace"
+                        ? "Full analytics"
+                        : "Overview"}
                 </button>
               ))}
               <span className={`pf-state ${selectedApp.status}`}>
@@ -477,22 +624,25 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                     </article>
                   ))}
                 </section>
+                {selectedApp.activity && (
+                  <ActivityChart activity={selectedApp.activity} />
+                )}
                 <div className="pf-detail-grid">
                   <section className="pf-panel pf-focus">
                     <p className="pf-eyebrow">
                       {selectedApp.status === "connected"
-                        ? "A CLOSER LOOK"
+                        ? "BUSINESS WORKSPACE"
                         : "SOURCE CONNECTION"}
                     </p>
                     <h2>
                       {selectedApp.status === "connected"
-                        ? "The business, behind the headline."
-                        : "Bring this business into view."}
+                        ? "Explore this business"
+                        : "Data connection status"}
                     </h2>
                     <p>
                       {selectedApp.issue ??
                         (selectedApp.metrics.length
-                          ? "Explore individual accounts and the original analytics workspace. Each metric keeps its own source definition."
+                          ? "Open the directory or view the available reporting."
                           : `${selectedApp.source}. This project is in your portfolio, but production metrics and account records are not yet available to Jarvis.`)}
                     </p>
                     <button onClick={() => setTab("people")}>
@@ -519,7 +669,7 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                   </section>
                   <section className="pf-panel">
                     <p className="pf-eyebrow">DATA CONNECTION</p>
-                    <h3>Know what you’re looking at.</h3>
+                    <h3>Source details</h3>
                     <dl>
                       <dt>Source</dt>
                       <dd>{selectedApp.source}</dd>
@@ -571,7 +721,9 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                   placeholder={
                     selected === "unrivalled"
                       ? "Search name, company or email…"
-                      : "Search username…"
+                      : selected === "slope26"
+                        ? "Search rider username…"
+                        : "Search username or display name…"
                   }
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -588,21 +740,25 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                 {people?.issue && <p className="pf-empty">{people.issue}</p>}
                 {people && !people.issue && (
                   <>
-                    <div className="pf-table-wrap">
+                    <div
+                      className="pf-table-wrap"
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Account records table"
+                    >
                       <table>
                         <thead>
                           <tr>
                             <th>
                               {selected === "unrivalled"
-                                ? "Client"
-                                : "Username / name"}
+                                ? "Contact"
+                                : "Username"}
                             </th>
-                            <th>
-                              {selected === "unrivalled"
-                                ? "Company"
-                                : "Profile detail"}
-                            </th>
-                            {selected === "unrivalled" && <th>Email</th>}
+                            {columns.map((column) => (
+                              <th key={column.label} scope="col">
+                                {column.label}
+                              </th>
+                            ))}
                             <th>Joined</th>
                             <th>Record ID</th>
                           </tr>
@@ -616,12 +772,13 @@ export default function Portfolio({ preview = false }: { preview?: boolean }) {
                                 </span>
                                 <b>{p.name || "Unnamed record"}</b>
                               </td>
-                              <td>{p.detail || "—"}</td>
-                              {selected === "unrivalled" && (
-                                <td>{p.email || "—"}</td>
-                              )}
+                              {columns.map((column) => (
+                                <td key={column.label}>{column.value(p)}</td>
+                              ))}
                               <td>{joined(p.joined)}</td>
-                              <td className="pf-record">{p.id}</td>
+                              <td className="pf-record">
+                                {p.id === p.email ? "—" : p.id}
+                              </td>
                             </tr>
                           ))}
                         </tbody>

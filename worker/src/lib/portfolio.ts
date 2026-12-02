@@ -82,11 +82,11 @@ export const portfolioApps = [
   },
   {
     id: "padel",
-    name: "Padel game",
+    name: "Afterglow Padel",
     category: "Game",
     mark: "P",
     color: "#b2d5ab",
-    detail: "Codex development project",
+    detail: "Padel matches and player progression",
     source: "Production data not verified",
   },
   {
@@ -125,6 +125,10 @@ export async function portfolioSummary(env: Env) {
         capturedAt: string | null = null,
         status = "not_connected",
         issue: string | null = null;
+      let activity: {
+        label: string;
+        days: { day: string; count: number }[];
+      } | null = null;
       try {
         if (app.id === "deadset" || app.id === "cast") {
           const snapshot = await env.HQ_DATA.get<{
@@ -133,6 +137,10 @@ export async function portfolioSummary(env: Env) {
             activity_users_24h: number;
             activity_users_7d: number;
             actions_total: number;
+            sessions_total?: number;
+            first_action_users?: number;
+            second_action_users?: number;
+            days?: { date: string; signups?: number | null }[];
           }>(`${app.id}/product/current`, "json");
           const health = await env.HQ_DATA.get<{
             status: string;
@@ -163,19 +171,49 @@ export async function portfolioSummary(env: Env) {
                 "Rolling seven days",
               ),
               metric(
-                "Recorded actions",
+                app.id === "cast" ? "Recorded catches" : "Completed workouts",
                 snapshot.actions_total,
                 "Synced activity total",
               ),
+              metric(
+                "Recorded sessions",
+                snapshot.sessions_total ?? null,
+                "Synced session records",
+              ),
+              metric(
+                "First action",
+                snapshot.first_action_users ?? null,
+                "Users with one or more recorded actions",
+              ),
+              metric(
+                "Repeat action",
+                snapshot.second_action_users ?? null,
+                "Users with two or more recorded actions",
+              ),
             ];
+            const days = (snapshot.days ?? [])
+              .slice(-14)
+              .flatMap((day) =>
+                day.signups == null
+                  ? []
+                  : [{ day: day.date, count: day.signups }],
+              );
+            if (days.length) activity = { label: "New profiles", days };
+          } else if (health?.status === "error") {
+            status = "error";
+            issue = "Product snapshot unavailable.";
           }
         } else if (app.id === "slope26") {
           const row = await env.SLOPE26_DATA.prepare(
             "SELECT COUNT(*) total, SUM(created_at >= datetime('now','-1 day')) today, SUM(created_at >= datetime('now','-7 days')) week FROM profiles",
           ).first<{ total: number; today: number; week: number }>();
           const scores = await env.SLOPE26_DATA.prepare(
-            "SELECT COUNT(*) n FROM run_scores",
-          ).first<{ n: number }>();
+            "SELECT COUNT(*) n, COUNT(DISTINCT user_id) riders, MAX(score) best FROM run_scores",
+          ).first<{ n: number; riders: number; best: number | null }>();
+          const { results } = await env.SLOPE26_DATA.prepare(
+            "SELECT date(created_at) day, COUNT(*) count FROM profiles WHERE date(created_at) >= date('now','-13 days') GROUP BY date(created_at)",
+          ).all<{ day: string; count: number }>();
+          activity = daysWithZeroes("New riders", results);
           status = "connected";
           capturedAt = new Date().toISOString();
           metrics = [
@@ -189,7 +227,17 @@ export async function portfolioSummary(env: Env) {
             metric(
               "Saved best scores",
               scores?.n ?? 0,
-              "Best records, not play sessions",
+              "One best per rider and course",
+            ),
+            metric(
+              "Riders with a score",
+              scores?.riders ?? 0,
+              "Distinct riders with a saved best",
+            ),
+            metric(
+              "Highest saved score",
+              scores?.best ?? null,
+              "Across recorded courses",
             ),
           ];
         } else if (app.id === "myseason") {
@@ -223,6 +271,10 @@ export async function portfolioSummary(env: Env) {
           const projects = await env.STUDIO_DATA.prepare(
             "SELECT COUNT(*) n FROM project_workspaces",
           ).first<{ n: number }>();
+          const { results } = await env.STUDIO_DATA.prepare(
+            "SELECT date(created_at/1000, 'unixepoch') day, COUNT(*) count FROM enquiries WHERE created_at >= 1000*unixepoch('now','start of day','-13 days') GROUP BY day",
+          ).all<{ day: string; count: number }>();
+          activity = daysWithZeroes("New enquiries", results);
           status = "connected";
           capturedAt = new Date().toISOString();
           metrics = [
@@ -237,7 +289,7 @@ export async function portfolioSummary(env: Env) {
               "All-time received briefs",
             ),
             metric(
-              "New enquiries",
+              "Awaiting response",
               enquiries?.fresh ?? 0,
               "Current new status",
             ),
@@ -252,11 +304,24 @@ export async function portfolioSummary(env: Env) {
         status = "error";
         issue = "Source could not refresh. Retry or check the connection.";
       }
-      return { ...app, status, capturedAt, metrics, issue };
+      return { ...app, status, capturedAt, metrics, activity, issue };
     }),
   );
   return { capturedAt: new Date().toISOString(), apps };
 }
+function daysWithZeroes(label: string, rows: { day: string; count: number }[]) {
+  const counts = new Map(rows.map((row) => [row.day, row.count]));
+  return {
+    label,
+    days: Array.from({ length: 14 }, (_, i) => {
+      const date = new Date();
+      date.setUTCDate(date.getUTCDate() - (13 - i));
+      const day = date.toISOString().slice(0, 10);
+      return { day, count: counts.get(day) ?? 0 };
+    }),
+  };
+}
+
 export async function portfolioPeople(env: Env, id: string, url: URL) {
   const offset = Math.min(
     100000,
@@ -285,10 +350,15 @@ export async function portfolioPeople(env: Env, id: string, url: URL) {
     const args = q ? values : [];
     const fields =
       id === "slope26"
-        ? "id, username AS name, title AS detail, created_at AS joined"
+        ? `id, username AS name, title AS detail, created_at AS joined,
+          (SELECT MAX(seen_at) FROM rider_presence WHERE user_id = profiles.id) AS lastSeen,
+          (SELECT COUNT(*) FROM run_scores WHERE user_id = profiles.id) AS savedBests,
+          (SELECT MAX(score) FROM run_scores WHERE user_id = profiles.id) AS topScore,
+          (SELECT rating FROM ranked_ratings WHERE user_id = profiles.id) AS rankRating,
+          (SELECT wins FROM ranked_ratings WHERE user_id = profiles.id) AS rankedWins`
         : projects
-          ? "reference AS id,contact_name AS name,(company || ' · ' || status) AS detail,contact_email AS email,created_at AS joined"
-          : "email AS id, name, company AS detail, email, created_at AS joined";
+          ? "reference AS id,contact_name AS name,company AS detail,status AS stage,contact_email AS email,created_at AS joined,updated_at AS updated"
+          : "email AS id, name, company AS detail, email, created_at AS joined,updated_at AS updated,(SELECT COUNT(*) FROM enquiries WHERE contact_email=studio_clients.email) AS enquiries";
     const rows = await db
       .prepare(
         `SELECT ${fields} FROM ${table}${where} ORDER BY created_at DESC, ${id === "slope26" ? "id" : projects ? "reference" : "email"} ASC LIMIT ? OFFSET ?`,
@@ -323,13 +393,20 @@ export async function portfolioPeople(env: Env, id: string, url: URL) {
         issue: "Product account directory is not connected.",
       };
     const query = new URLSearchParams({
-      select: "id,username,display_name,created_at",
+      select:
+        id === "deadset"
+          ? "id,username,display_name,created_at,level,grit_points"
+          : "id,username,display_name,created_at,experience_level,onboarding_completed,is_pro",
       order: "created_at.desc,id.asc",
       limit: String(limit),
       offset: String(offset),
     });
-    if (q)
-      query.set("username", `ilike.*${q.replace(/[^\p{L}\p{N}_ -]/gu, "")}*`);
+    const search = q.replace(/[^\p{L}\p{N}_ .'-]/gu, "").replaceAll("_", "\\_");
+    if (search)
+      query.set(
+        "or",
+        `(username.ilike.*${search}*,display_name.ilike.*${search}*)`,
+      );
     const response = await fetch(
       `${PRODUCT_ORIGINS[id]}/rest/v1/profiles?${query}`,
       {
@@ -355,6 +432,11 @@ export async function portfolioPeople(env: Env, id: string, url: URL) {
       username: string | null;
       display_name: string | null;
       created_at: string;
+      level?: number;
+      grit_points?: number;
+      experience_level?: string | null;
+      onboarding_completed?: boolean;
+      is_pro?: boolean;
     }[];
     const count = response.headers.get("content-range")?.split("/")[1];
     return {
@@ -363,6 +445,11 @@ export async function portfolioPeople(env: Env, id: string, url: URL) {
         name: r.username || r.display_name || "Unnamed profile",
         detail: r.display_name,
         joined: r.created_at,
+        level: r.level,
+        grit: r.grit_points,
+        experience: r.experience_level,
+        onboarded: r.onboarding_completed,
+        profilePro: r.is_pro,
       })),
       total: count && count !== "*" ? Number(count) : null,
       offset,
