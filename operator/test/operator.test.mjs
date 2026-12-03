@@ -36,7 +36,43 @@ test('queues six businesses, retains feedback, and strips paid credentials', asy
   assert.match(JSON.stringify(await lib.memory('deadset')), /workout screen readable/);
   assert.deepEqual(lib.safeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'charge-me', CLOUDFLARE_API_TOKEN: 'sensitive' }), { PATH: '/bin' });
   assert.throws(() => runner.parseReview('{"verdict":"pass"}'), /valid verdict/);
-  assert.deepEqual(runner.dependencyRoots({ tests: [['npm', '--prefix', 'web', 'run', 'build'], ['npm', '--prefix', 'worker', 'run', 'typecheck'], ['node', '--test']] }), ['web', 'worker']);
+  assert.deepEqual(runner.dependencyRoots({ tests: [['npm', '--prefix', 'web', 'run', 'build'], ['npm', '--prefix', 'worker', 'run', 'typecheck'], ['node', '--test']] }), ['web', 'worker', '.']);
+});
+
+test('large diffs fail closed instead of reaching review as truncated material', async () => {
+  const path = await repo('large-diff');
+  const item = await lib.submit('cast', 'Make a change larger than the review limit');
+  let reviewed = false;
+  await assert.rejects(runner.runObjective(item.id, {
+    preflight: async () => {}, prepareDependencies: async () => {}, testSandbox: async () => ({}), makeWorktree: async () => path,
+    implement: async () => { await writeFile(join(path, 'large.txt'), 'a'.repeat(65_000)); return 'Large change'; },
+    tests: async () => [{ command: 'fixture', passed: true }],
+    review: async () => { reviewed = true; return { verdict: 'pass', findings: [] }; }
+  }), /exceeded 60000 bytes/);
+  assert.equal(reviewed, false);
+  assert.equal((await lib.readObjective(item.id)).status, 'blocked');
+});
+
+test('a changed Claude or MCP configuration is blocked before tests or review', async () => {
+  const path = await repo('hook-config');
+  const item = await lib.submit('cast', 'Make a safe local app improvement');
+  let checked = false;
+  await assert.rejects(runner.runObjective(item.id, {
+    preflight: async () => {}, prepareDependencies: async () => {}, testSandbox: async () => ({}), makeWorktree: async () => path,
+    implement: async () => { await writeFile(join(path, '.mcp.json'), '{}'); return 'Config'; },
+    tests: async () => { checked = true; return []; }
+  }), /Protected file changed/);
+  assert.equal(checked, false);
+});
+
+test('real macOS sandbox runs a harmless Node test and denies network and outside writes', { skip: process.platform !== 'darwin' || process.env.JARVIS_REAL_SANDBOX_TEST !== '1' }, async () => {
+  const path = await repo('sandbox-real');
+  await writeFile(join(path, 'sandbox.test.mjs'), "import test from 'node:test'; test('ok', () => {});\n");
+  const { profile, scratch, worktree } = await runner.testSandbox('real-smoke', path);
+  const env = { ...lib.safeEnv(), HOME: scratch, TMPDIR: scratch };
+  await lib.command('/usr/bin/sandbox-exec', ['-f', profile, 'node', '--test'], { cwd: worktree, env });
+  await assert.rejects(lib.command('/usr/bin/sandbox-exec', ['-f', profile, 'node', '-e', "require('fs').writeFileSync('/tmp/jarvis-forbidden-output', 'x')"], { cwd: worktree, env }), /exited/);
+  await assert.rejects(lib.command('/usr/bin/sandbox-exec', ['-f', profile, 'node', '-e', "require('net').createServer().on('error', () => process.exit(2)).listen(0, '127.0.0.1', () => process.exit(0))"], { cwd: worktree, env, timeout: 10_000 }), /exited/);
 });
 
 test('isolated cycle records tests and independent approval before owner review', async () => {

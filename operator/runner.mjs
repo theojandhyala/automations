@@ -1,9 +1,9 @@
-import { mkdir, readFile, access, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, access, writeFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { STATE_DIR, LIMITS, projects, readObjective, updateObjective, event, memory, stopped, lock, dayTurns, command, safeEnv, assertRepo, validateWorktree } from './lib.mjs';
 
 const remoteActions = 'No network calls, spending, publishing, deployments, pushes, merges, account changes, or production data writes. Only edit this isolated branch. Do not access secrets or files outside this worktree.';
-const protectedPaths = /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|\.github\/workflows\/|wrangler\.jsonc$|wrangler\.toml$|credentials(?:\.|$)|service.account)/i;
+const protectedPaths = /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|\.npmrc$|\.mcp\.json$|CLAUDE\.md$|\.claude\/settings(?:\.local)?\.json$|\.github\/workflows\/|wrangler\.jsonc$|wrangler\.toml$|credentials(?:\.|$)|service.account)/i;
 
 export function parseReview(output) {
   let value = JSON.parse(output);
@@ -56,27 +56,30 @@ async function assertChangesSafe(path) {
   const protectedFile = paths.find(p => protectedPaths.test(p));
   if (protectedFile) throw new Error(`Protected file changed: ${protectedFile}`);
   for (const file of ['.env', '.env.local', '.dev.vars', '.mcp.json', '.claude/settings.json', '.claude/settings.local.json']) {
-    if (await exists(join(path, file)) && !paths.includes(file)) throw new Error(`Ignored or unchanged sensitive configuration in worktree: ${file}`);
+    if (await exists(join(path, file))) throw new Error(`Sensitive configuration in worktree: ${file}`);
   }
   return paths;
 }
 
 function sandboxProfile(path, scratch) {
   const quoted = value => JSON.stringify(value);
-  return `(version 1)\n(deny default)\n(allow process*)\n(allow sysctl-read)\n(allow file-read* (subpath "/System") (subpath "/usr") (subpath "/Library") (subpath "/opt/homebrew") (subpath "/dev") (subpath ${quoted(path)}) (subpath ${quoted(scratch)}))\n(allow file-write* (subpath ${quoted(path)}) (subpath ${quoted(scratch)}) (literal "/dev/null"))\n(deny network*)\n`;
+  return `(version 1)\n(deny default)\n(allow process*)\n(allow sysctl-read)\n(allow file-read-metadata)\n(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") (subpath "/Library") (subpath "/opt/homebrew") (subpath "/dev") (subpath ${quoted(path)}) (subpath ${quoted(scratch)}))\n(allow file-write* (subpath ${quoted(path)}) (subpath ${quoted(scratch)}) (literal "/dev/null"))\n(deny network*)\n`;
 }
-async function testSandbox(id, path, signal) {
+export async function testSandbox(id, path, signal) {
   if (process.platform !== 'darwin') throw new Error('Project test sandbox is configured for macOS only');
-  const scratch = join(STATE_DIR, 'test-sandboxes', id);
-  await mkdir(scratch, { recursive: true, mode: 0o700 });
+  const scratchPath = join(STATE_DIR, 'test-sandboxes', id);
+  await mkdir(scratchPath, { recursive: true, mode: 0o700 });
+  const scratch = await realpath(scratchPath);
+  const worktree = await realpath(path);
   const profile = join(scratch, 'profile.sb');
-  await writeFile(profile, sandboxProfile(path, scratch), { mode: 0o600 });
-  await command('/usr/bin/sandbox-exec', ['-f', profile, '/usr/bin/true'], { cwd: path, signal, timeout: 10_000 });
-  return { profile, scratch };
+  await writeFile(profile, sandboxProfile(worktree, scratch), { mode: 0o600 });
+  await command('/usr/bin/sandbox-exec', ['-f', profile, '/usr/bin/true'], { cwd: worktree, signal, timeout: 10_000 });
+  await command('/usr/bin/sandbox-exec', ['-f', profile, 'node', '--version'], { cwd: worktree, signal, timeout: 10_000 });
+  return { profile, scratch, worktree };
 }
 
 export function dependencyRoots(project) {
-  return [...new Set(project.tests.filter(([bin]) => bin === 'npm').map(([, ...args]) => {
+  return [...new Set(project.tests.filter(([bin]) => bin === 'npm' || bin === 'node').map(([, ...args]) => {
     const index = args.indexOf('--prefix');
     return index < 0 ? '.' : args[index + 1];
   }))];
@@ -101,7 +104,7 @@ async function prepareDependencies(id, path, project, signal) {
 
 async function diff(path) {
   await command('git', ['-C', path, 'add', '-N', '.'], { cwd: path });
-  return command('git', ['-C', path, 'diff', '--no-ext-diff', 'HEAD'], { cwd: path, maxBytes: 60_000 });
+  return command('git', ['-C', path, 'diff', '--no-ext-diff', 'HEAD'], { cwd: path, maxBytes: 60_000, failOnOverflow: true });
 }
 
 async function modelTurn(id, provider, bin, args, path, prompt, signal) {
@@ -144,7 +147,7 @@ async function tests(id, path, project, sandbox, signal) {
     try {
       const isGit = bin === 'git';
       const output = await command(isGit ? bin : '/usr/bin/sandbox-exec', isGit ? args : ['-f', sandbox.profile, bin, ...args], {
-        cwd: path, signal, timeout: 12 * 60_000, maxBytes: 30_000,
+        cwd: isGit ? path : sandbox.worktree, signal, timeout: 12 * 60_000, maxBytes: 30_000,
         env: isGit ? safeEnv() : { ...safeEnv(), HOME: sandbox.scratch, TMPDIR: sandbox.scratch, XDG_CONFIG_HOME: sandbox.scratch, npm_config_cache: sandbox.scratch },
       });
       results.push({ command: label, passed: true, output: output.slice(-2000) });

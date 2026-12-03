@@ -7,10 +7,10 @@ import { randomUUID } from 'node:crypto';
 export const STATE_DIR = process.env.JARVIS_STATE_DIR || join(homedir(), 'Documents/ChatGPT/automations/.local/jarvis-operator');
 const registryPath = new URL('./projects.json', import.meta.url);
 export const LIMITS = Object.freeze({ cycles: 3, turnsPerDay: 12, minutes: 120, outputBytes: 100_000, commandMinutes: 35 });
-const forbiddenEnv = /(?:API_KEY|ACCESS_TOKEN|SECRET|PASSWORD|PRIVATE_KEY|CREDENTIAL|AUTH_TOKEN|CLOUDFLARE|SUPABASE|STRIPE|WRANGLER|AWS_|GITHUB_TOKEN|GH_TOKEN|ANTHROPIC_|OPENAI_|CLAUDE_CODE_USE_)/i;
+const allowedEnv = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR']);
 
 export function safeEnv(env = process.env) {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !forbiddenEnv.test(key)));
+  return Object.fromEntries(Object.entries(env).filter(([key]) => allowedEnv.has(key)));
 }
 export async function projects() {
   const defaults = JSON.parse(await readFile(registryPath, 'utf8'));
@@ -98,10 +98,10 @@ export async function assertRepo(path) {
   if (resolve(result.trim()) !== path) throw new Error('Configured path must be the Git repository root');
   return path;
 }
-export function command(bin, args, { cwd, input, timeout = 60_000, signal, maxBytes = LIMITS.outputBytes, env = safeEnv() } = {}) {
+export function command(bin, args, { cwd, input, timeout = 60_000, signal, maxBytes = LIMITS.outputBytes, failOnOverflow = false, env = safeEnv() } = {}) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
-    let output = '', done = false, reason = null, grace;
+    let output = '', bytes = 0, done = false, reason = null, grace;
     const finish = (error, value) => {
       if (done) return;
       done = true; clearTimeout(timer); clearTimeout(grace); signal?.removeEventListener('abort', abort);
@@ -117,7 +117,12 @@ export function command(bin, args, { cwd, input, timeout = 60_000, signal, maxBy
     const timer = setTimeout(() => kill(`Command timed out after ${timeout} ms`), timeout);
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
-    const append = chunk => { if (done) return; output = (output + chunk.toString()).slice(-maxBytes); };
+    const append = chunk => {
+      if (done) return;
+      bytes += chunk.length;
+      if (failOnOverflow && bytes > maxBytes) return kill(`Command output exceeded ${maxBytes} bytes; review the change in smaller pieces`);
+      output = (output + chunk.toString()).slice(-maxBytes);
+    };
     child.stdout.on('data', append); child.stderr.on('data', append);
     child.on('error', error => finish(error));
     child.on('close', code => {
