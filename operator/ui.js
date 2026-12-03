@@ -14,8 +14,8 @@ async function refresh() {
   const select = byId('project'), previous = select.value;
   select.replaceChildren(...Object.entries(projectNames).filter(([key]) => key !== 'jarvis').map(([key, value]) => { const option = el('option', `${value.name}${value.local ? '' : ' · needs repo mapping'}`); option.value = key; return option; }));
   if (previous) select.value = previous;
-  byId('pulse').textContent = state.stopped ? 'STOPPED' : state.busy ? 'WORKING' : state.work ? 'READY' : 'VIEW ONLY';
-  byId('limits').textContent = state.work ? 'Queue worker is active on this Mac. Close this server to stop automatic queue pickup.' : 'Start with “node operator/cli.mjs serve --work” to process the queue.';
+  byId('pulse').textContent = state.stopped ? 'STOPPED' : state.busy ? 'WORKING' : state.work ? 'WORKER ON' : 'VIEW ONLY';
+  byId('limits').textContent = state.work ? 'Queue pickup is on. Each objective still checks sign-in, source freshness and the test sandbox before a model turn.' : 'View-only mode. Run the readiness checks and one supervised objective before enabling automatic queue pickup.';
   const queue = byId('queue'); queue.replaceChildren();
   for (const o of state.objectives) {
     const card = el('article', '', 'card');

@@ -37,6 +37,11 @@ test('queues six businesses, retains feedback, and strips paid credentials', asy
   assert.deepEqual(lib.safeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'charge-me', CLOUDFLARE_API_TOKEN: 'sensitive' }), { PATH: '/bin' });
   assert.throws(() => runner.parseReview('{"verdict":"pass"}'), /valid verdict/);
   assert.deepEqual(runner.dependencyRoots({ tests: [['npm', '--prefix', 'web', 'run', 'build'], ['npm', '--prefix', 'worker', 'run', 'typecheck'], ['node', '--test']] }), ['web', 'worker', '.']);
+  assert.equal(lib.assertGitHubRemote('https://github.com/theojandhyala/automations.git', 'theojandhyala/automations'), 'theojandhyala/automations');
+  assert.equal(lib.assertGitHubRemote('git@github.com:theojandhyala/automations.git', 'theojandhyala/automations'), 'theojandhyala/automations');
+  assert.throws(() => lib.assertGitHubRemote('https://evil.example/theojandhyala/automations', 'theojandhyala/automations'), /github.com/);
+  assert.throws(() => lib.assertGitHubRemote('https://token@github.com/theojandhyala/automations', 'theojandhyala/automations'), /credential-free/);
+  assert.throws(() => lib.assertGitHubRemote('https://github.com/other/theojandhyala/automations', 'theojandhyala/automations'), /does not match/);
 });
 
 test('large diffs fail closed instead of reaching review as truncated material', async () => {
@@ -63,6 +68,17 @@ test('a changed Claude or MCP configuration is blocked before tests or review', 
     tests: async () => { checked = true; return []; }
   }), /Protected file changed/);
   assert.equal(checked, false);
+});
+
+test('automatic pickup cannot be commissioned from mocked or incomplete work', async () => {
+  const item = await lib.submit('deadset', 'Test a supervised objective gate');
+  assert.equal(await lib.commissioned(), false);
+  await lib.updateObjective(item.id, o => { o.status = 'ready-for-owner-review'; o.worktree = root; o.report = { review: { verdict: 'pass' }, tests: [{ passed: true }] }; });
+  await assert.rejects(lib.commissionObjective(item.id), /real Codex and Claude turns/);
+  const queued = await lib.submit('cast', 'Leave the queue untouched before commissioning');
+  const { server, tick } = createServer({ work: true, port: 9898 });
+  try { await tick(); } finally { server.emit('close'); }
+  assert.equal((await lib.readObjective(queued.id)).status, 'queued');
 });
 
 test('real macOS sandbox runs a harmless Node test and denies network and outside writes', { skip: process.platform !== 'darwin' || process.env.JARVIS_REAL_SANDBOX_TEST !== '1' }, async () => {
@@ -93,6 +109,7 @@ test('isolated cycle records tests and independent approval before owner review'
   assert.equal(final.report.review.verdict, 'pass');
   assert.ok(final.report.approvalRequired.includes('new public post'));
   assert.equal((await readFile(join(path, 'README.md'), 'utf8')), 'Existing product\n');
+  assert.match(await readFile(join(lib.STATE_DIR, 'reports', `${lib.londonDay()}.md`), 'utf8'), /Independent review: pass/);
 });
 
 test('failing review and tests consume a bounded number of cycles', async () => {

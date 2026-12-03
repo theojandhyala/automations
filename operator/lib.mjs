@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile, rename, open, rm, stat } from 'node:fs/prom
 import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 
 export const STATE_DIR = process.env.JARVIS_STATE_DIR || join(homedir(), 'Documents/ChatGPT/automations/.local/jarvis-operator');
 const registryPath = new URL('./projects.json', import.meta.url);
@@ -64,6 +64,28 @@ export async function listObjectives() {
   const items = await Promise.all(names.filter(n => /^[a-f0-9-]{36}\.json$/.test(n)).map(n => readJSON(join(STATE_DIR, 'objectives', n), null)));
   return items.filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+export async function writeDailyReport(date = londonDay()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Invalid report date');
+  const items = (await listObjectives()).filter(o =>
+    londonDay(new Date(o.createdAt)) === date || londonDay(new Date(o.updatedAt)) === date);
+  const clean = value => String(value ?? '').replace(/\s+/g, ' ').slice(0, 1000);
+  const lines = [`# J.A.R.V.I.S. daily report — ${date}`, '', `Generated: ${now()}`, `Objectives: ${items.length}`, ''];
+  for (const o of items) {
+    lines.push(`## ${clean(o.project)} — ${clean(o.status)}`, '', `Objective: ${clean(o.description)}`, `Cycles: ${o.cycle}`, `Branch: ${clean(o.report?.branch || 'none')}`);
+    if (o.report?.summary) lines.push(`Work: ${clean(o.report.summary)}`);
+    if (o.report?.review) lines.push(`Independent review: ${clean(o.report.review.verdict)} — ${clean(o.report.review.findings?.join('; ') || 'no findings')}`);
+    if (o.report?.tests?.length) lines.push(`Checks: ${o.report.tests.filter(t => t.passed).length}/${o.report.tests.length} passed`);
+    if (o.report?.error) lines.push(`Blocked: ${clean(o.report.error)}`);
+    lines.push('');
+  }
+  lines.push('Production deployment, new public posts, spending and merging require separate owner approval.', '');
+  const folder = join(STATE_DIR, 'reports');
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const target = join(folder, `${date}.md`), temp = `${target}.${randomUUID()}.tmp`;
+  await writeFile(temp, lines.join('\n'), { flag: 'wx', mode: 0o600 });
+  try { await rename(temp, target); } finally { await rm(temp, { force: true }); }
+  return target;
+}
 export async function event(id, type, detail) {
   return updateObjective(id, o => { o.events.push({ at: now(), type, detail: String(detail).slice(0, 4000) }); });
 }
@@ -88,6 +110,32 @@ export async function stop() {
 }
 export async function resume() { await rm(join(STATE_DIR, 'STOP.json'), { force: true }); }
 export async function stopped() { return !!(await readJSON(join(STATE_DIR, 'STOP.json'), null)); }
+async function operatorFingerprint() {
+  const hash = createHash('sha256');
+  for (const name of ['cli.mjs', 'lib.mjs', 'runner.mjs', 'server.mjs', 'projects.json']) {
+    hash.update(name);
+    hash.update(await readFile(new URL(`./${name}`, import.meta.url)));
+  }
+  return hash.digest('hex');
+}
+export async function commissioned() {
+  const record = await readJSON(join(STATE_DIR, 'commission.json'), null);
+  return !!(record?.objectiveId && record.fingerprint === await operatorFingerprint());
+}
+export async function commissionObjective(id) {
+  const objective = await readObjective(id);
+  const turns = objective.events.filter(e => e.type === 'model-turn').map(e => e.detail);
+  const report = objective.report;
+  if (objective.status !== 'ready-for-owner-review' || !objective.worktree ||
+      report?.review?.verdict !== 'pass' || !report.tests?.length || !report.tests.every(t => t.passed) ||
+      !turns.includes('Codex started') || !turns.includes('Claude Code review started')) {
+    throw new Error('Commissioning requires a completed supervised objective with real Codex and Claude turns, passing checks and a reviewable worktree');
+  }
+  await stat(objective.worktree);
+  const record = { objectiveId: id, at: now(), fingerprint: await operatorFingerprint() };
+  await saveJSON(join(STATE_DIR, 'commission.json'), record);
+  return record;
+}
 export function assertSafePath(path) {
   if (!path || !path.startsWith('/') || path === '/' || path === homedir()) throw new Error('Configure a specific absolute repository path');
   return resolve(path);
@@ -97,6 +145,24 @@ export async function assertRepo(path) {
   const result = await command('git', ['-C', path, 'rev-parse', '--show-toplevel'], { cwd: path, timeout: 10_000 });
   if (resolve(result.trim()) !== path) throw new Error('Configured path must be the Git repository root');
   return path;
+}
+export function assertGitHubRemote(remote, expectedRepository) {
+  let repository;
+  if (remote.startsWith('git@github.com:')) {
+    repository = remote.slice('git@github.com:'.length);
+  } else {
+    let url;
+    try { url = new URL(remote); } catch { throw new Error('Origin must use github.com over HTTPS or SSH'); }
+    if (!['https:', 'ssh:'].includes(url.protocol) || url.hostname.toLowerCase() !== 'github.com' ||
+        url.port || url.search || url.hash || url.password ||
+        (url.protocol === 'https:' ? url.username : url.username !== 'git')) {
+      throw new Error('Origin must be a credential-free github.com HTTPS or SSH URL');
+    }
+    repository = url.pathname.replace(/^\//, '');
+  }
+  repository = repository.replace(/\.git$/i, '');
+  if (repository.toLowerCase() !== expectedRepository.toLowerCase()) throw new Error(`Origin remote does not match ${expectedRepository}`);
+  return repository;
 }
 export function command(bin, args, { cwd, input, timeout = 60_000, signal, maxBytes = LIMITS.outputBytes, failOnOverflow = false, env = safeEnv() } = {}) {
   return new Promise((resolvePromise, reject) => {

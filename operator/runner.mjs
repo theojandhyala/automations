@@ -1,6 +1,6 @@
 import { mkdir, readFile, access, writeFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { STATE_DIR, LIMITS, projects, readObjective, updateObjective, event, memory, stopped, lock, dayTurns, command, safeEnv, assertRepo, validateWorktree } from './lib.mjs';
+import { STATE_DIR, LIMITS, projects, readObjective, updateObjective, event, memory, stopped, lock, dayTurns, command, safeEnv, assertRepo, validateWorktree, writeDailyReport, assertGitHubRemote } from './lib.mjs';
 
 const remoteActions = 'No network calls, spending, publishing, deployments, pushes, merges, account changes, or production data writes. Only edit this isolated branch. Do not access secrets or files outside this worktree.';
 const protectedPaths = /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|\.npmrc$|\.mcp\.json$|CLAUDE\.md$|\.claude\/settings(?:\.local)?\.json$|\.github\/workflows\/|wrangler\.jsonc$|wrangler\.toml$|credentials(?:\.|$)|service.account)/i;
@@ -28,10 +28,7 @@ export async function makeWorktree(id, project) {
   const repo = await assertRepo(project.local);
   await validateWorktree(repo);
   const remote = (await command('git', ['-C', repo, 'remote', 'get-url', 'origin'], { cwd: repo, timeout: 10_000 })).trim();
-  if (/^https?:\/\//i.test(remote) && new URL(remote).username) throw new Error('Origin remote contains embedded credentials; remove them before an autonomous run');
-  if (!remote.replace(/\.git$/, '').toLowerCase().endsWith(project.repository.toLowerCase())) {
-    throw new Error(`Origin remote does not match ${project.repository}; inspect the project mapping`);
-  }
+  assertGitHubRemote(remote, project.repository);
   const dirty = await command('git', ['-C', repo, 'status', '--porcelain', '-z', '--untracked-files=no'], { cwd: repo, timeout: 20_000 });
   if (dirty) throw new Error('Source checkout has uncommitted changes; preserve and finish them before autonomous work');
   await command('git', ['-C', repo, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], { cwd: repo, timeout: 10_000 });
@@ -222,6 +219,7 @@ export async function runObjective(id, adapters = {}) {
     if (monitor) clearInterval(monitor);
     if (deadlineTimer) clearTimeout(deadlineTimer);
     await unlock();
+    await writeDailyReport().catch(error => process.stderr.write(`JARVIS daily report could not be saved: ${error.message}\n`));
   }
 }
 function awaitStopMessage(error) { return /stopped by owner/i.test(error.message); }

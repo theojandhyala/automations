@@ -11,14 +11,18 @@ node operator/cli.mjs doctor
 node operator/cli.mjs serve
 ```
 
-Open `http://127.0.0.1:8788` on this Mac to see the queue and submit an objective. **The unattended worker is not commissioned yet.** `serve --work` attempts queued objectives; it is not an activation gate. Do not start it until the macOS sandbox, Codex execution, real project checks and one supervised objective pass. The operator is designed to create a `jarvis/<objective-id>` Git worktree in a clean, up-to-date mapped repository, use Codex in `workspace-write` with network disabled, run configured checks inside a macOS sandbox, ask Claude Code for an independent no-tools review, and refine up to three cycles. The final branch is left for owner review. It is never merged, pushed, deployed or published by this process.
+Open `http://127.0.0.1:8788` on this Mac to see the queue and submit an objective. **The unattended worker is not commissioned yet.** `serve --work` refuses to start until a supervised objective passes and is commissioned. The operator is designed to create a `jarvis/<objective-id>` Git worktree in a clean, up-to-date mapped repository, use Codex in `workspace-write` with network disabled, run configured checks inside a macOS sandbox, ask Claude Code for an independent no-tools review, and refine up to three cycles. The final branch is left for owner review. It is never merged, pushed, deployed or published by this process.
+
+Automatic pickup now has an explicit gate. A supervised `run <id>` must finish with real Codex and Claude turns, passing checks and an owner-reviewable worktree. Inspect that result, then run `commission <id>`; only then will `serve --work` start. A change to the operator's control code invalidates the commission record. The queue can still be viewed without commissioning.
 
 CLI examples:
 
 ```sh
 node operator/cli.mjs objective slope26 "Improve turn animation and verify the controls still respond quickly"
+node operator/cli.mjs run <objective-id> # supervised first run after doctor passes
 node operator/cli.mjs status
 node operator/cli.mjs report
+node operator/cli.mjs commission <successful-objective-id>
 node operator/cli.mjs feedback slope26 "Reduce knee hinging; keep turns gentle"
 node operator/cli.mjs vision slope26 "My updated design standard..."
 node operator/cli.mjs configure reclaim /absolute/path/to/reclaim
@@ -27,6 +31,8 @@ node operator/cli.mjs resume
 ```
 
 `stop` sets a persistent emergency stop and sends SIGTERM then SIGKILL to an active process group. `resume` is explicit. A 12-turn daily cap, three-cycle cap, two-hour objective deadline, per-command timeout and captured-output cap constrain work. The local UI polls progress every four seconds and shows queue, tests, review findings and a daily report. State and memory live in the ignored `.local/jarvis-operator` folder in the user's automations checkout; set `JARVIS_STATE_DIR` to choose another private location. The runner allowlists subprocess environment variables and checks tracked credential-looking files and protected changes. `doctor` checks CLI subscription sign-in. The CLI shares the observed Claude login from the desktop app, but this runner does not drive the desktop interface.
+
+Each terminal objective writes a private Markdown report to `STATE_DIR/reports/YYYY-MM-DD.md`. `report` refreshes that file and prints the same day's structured status. The starter memory in `vision/` records the owner's known direction and prior feedback; `feedback` appends new dated notes without replacing it. The existing Cloudflare system is still separate, and its live status has not been wired into this screen.
 
 For repositories with npm build checks, JARVIS installs lockfile-pinned dependencies from the official npm registry in its isolated worktree with `npm ci --ignore-scripts --no-audit --no-fund` before editing. Project build/test scripts run only through a restrictive `sandbox-exec` profile: no network, no home credential access, and writes confined to the worktree and a private scratch folder. A failed sandbox smoke test blocks the objective before any model turn. This profile still needs validation on a normal Mac and is not a substitute for a dedicated VM.
 
@@ -37,5 +43,7 @@ For repositories with npm build checks, JARVIS installs lockfile-pinned dependen
 ## Release boundaries and next stage
 
 The existing Cloudflare system remains the source of truth for Cast and DeadSet promotion and final-image review. This operator does not call its API. A later stage can add read-only status through the owner's authenticated API and a guarded request queue, after checking current live release provenance. The system cannot run when this Mac is off or asleep; no launch-at-login daemon has been installed. No claim of a working remote control plane, full provider isolation, or production deployment is made. Model-generated code and repository tests run on the user's machine; a dedicated sandbox VM is needed for a stronger credential and filesystem boundary.
+
+The origin check accepts only credential-free `github.com` HTTPS or SSH URLs for the exact mapped repository. A token embedded in a Git remote must be revoked and removed before that checkout can be used.
 
 Run `npm --prefix operator test` for the local gate. On the normal Mac, `JARVIS_REAL_SANDBOX_TEST=1 npm --prefix operator test` also exercises the actual profile with a toy Node test, outside-write denial and localhost-bind denial; all 11 tests passed there. The Claude CLI review, read-only Codex invocation and local server smoke are recorded in the audit. Codex write-mode implementation and a complete autonomous run remain unverified.

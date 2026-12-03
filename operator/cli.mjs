@@ -2,7 +2,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer, dailyReport } from './server.mjs';
-import { STATE_DIR, projects, readJSON, saveJSON, submit, stop, resume, stopped, feedback, listObjectives, readObjective, assertRepo, command, safeEnv, LIMITS, recoverInterrupted } from './lib.mjs';
+import { STATE_DIR, projects, readJSON, saveJSON, submit, stop, resume, stopped, feedback, listObjectives, readObjective, assertRepo, command, safeEnv, LIMITS, recoverInterrupted, commissioned, commissionObjective, writeDailyReport, assertGitHubRemote } from './lib.mjs';
 import { runObjective } from './runner.mjs';
 
 const [action, ...args] = process.argv.slice(2);
@@ -16,8 +16,7 @@ async function main() {
         if (!p.tests?.length) throw new Error('Test command not configured');
         await assertRepo(p.local);
         const remote = (await command('git', ['-C', p.local, 'remote', 'get-url', 'origin'], { cwd: p.local, timeout: 10_000 })).trim();
-        if (/^https?:\/\//i.test(remote) && new URL(remote).username) throw new Error('Origin contains embedded credentials');
-        if (!remote.replace(/\.git$/, '').toLowerCase().endsWith(p.repository.toLowerCase())) throw new Error('Origin does not match mapped repository');
+        assertGitHubRemote(remote, p.repository);
         const dirty = await command('git', ['-C', p.local, 'status', '--porcelain', '-z', '--untracked-files=no'], { cwd: p.local, timeout: 20_000 });
         if (dirty) throw new Error('Source checkout has uncommitted changes');
         await command('git', ['-C', p.local, 'rev-parse', '@{upstream}'], { cwd: p.local, timeout: 10_000 });
@@ -31,7 +30,7 @@ async function main() {
     catch (error) { results.Codex = `blocked: ${error.message}`; }
     try { const status = JSON.parse(await command('claude', ['auth', 'status'], { timeout: 15_000, env: safeEnv() })); results['Claude Code CLI'] = status.loggedIn && status.apiProvider === 'firstParty' && !/api.?key/i.test(status.authMethod || '') ? 'subscription CLI sign-in verified' : 'blocked: subscription CLI sign-in not verified'; }
     catch { results['Claude Code CLI'] = 'blocked: subscription CLI sign-in not verified'; }
-    console.log(JSON.stringify({ stopped: await stopped(), limits: LIMITS, stateDir: STATE_DIR, results }, null, 2));
+    console.log(JSON.stringify({ stopped: await stopped(), commissioned: await commissioned(), limits: LIMITS, stateDir: STATE_DIR, results }, null, 2));
   } else if (action === 'objective') {
     console.log(JSON.stringify(await submit(args[0], args.slice(1).join(' ')), null, 2));
   } else if (action === 'run') {
@@ -66,16 +65,21 @@ async function main() {
     await saveJSON(join(STATE_DIR, 'projects.json'), overrides);
     console.log(`${args[0]} test set to ${args[1]}`);
   } else if (action === 'report') {
-    console.log(JSON.stringify(dailyReport(await listObjectives(), args[0]), null, 2));
+    const report = dailyReport(await listObjectives(), args[0]);
+    console.log(JSON.stringify({ ...report, savedTo: await writeDailyReport(report.date) }, null, 2));
   } else if (action === 'serve') {
     const work = args.includes('--work');
+    if (work && !await commissioned()) throw new Error('Automatic pickup is not commissioned. Run and inspect one supervised objective, then use commission <id>.');
     await recoverInterrupted();
     const { server, origin } = createServer({ work });
     server.listen(8788, '127.0.0.1', () => console.log(`JARVIS operator: ${origin} (${work ? 'queue worker enabled' : 'view only'})`));
+  } else if (action === 'commission') {
+    const record = await commissionObjective(args[0]);
+    console.log(`Automatic pickup commissioned from objective ${record.objectiveId}. Review the queue and start serve --work when ready.`);
   } else if (action === 'recover') {
     console.log(`Marked ${await recoverInterrupted()} abandoned objective(s) as interrupted; inspect their worktrees before new work.`);
   } else {
-    console.log('JARVIS operator: doctor | objective <project> <text> | serve [--work] | run <id> | status [id] | report [YYYY-MM-DD] | feedback <project> <text> | vision <project> <text> | configure <project> <repo-path> | configure-test <project> npm:build|npm:test|node:test | stop | resume | recover');
+    console.log('JARVIS operator: doctor | objective <project> <text> | serve [--work] | run <id> | commission <id> | status [id] | report [YYYY-MM-DD] | feedback <project> <text> | vision <project> <text> | configure <project> <repo-path> | configure-test <project> npm:build|npm:test|node:test | stop | resume | recover');
   }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

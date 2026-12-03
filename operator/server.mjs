@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { listObjectives, submit, stop, resume, stopped, projects, feedback, londonDay } from './lib.mjs';
+import { listObjectives, submit, stop, resume, stopped, projects, feedback, londonDay, commissioned } from './lib.mjs';
 import { runObjective } from './runner.mjs';
 
 export function dailyReport(items, date = londonDay()) {
@@ -15,7 +15,7 @@ export function createServer({ work = false, port = 8788 } = {}) {
   const origin = `http://127.0.0.1:${port}`;
   let busy = false;
   async function tick() {
-    if (!work || busy || await stopped()) return;
+    if (!work || busy || await stopped() || !await commissioned()) return;
     const next = (await listObjectives()).reverse().find(o => o.status === 'queued');
     if (!next) return;
     busy = true;
@@ -36,7 +36,7 @@ export function createServer({ work = false, port = 8788 } = {}) {
         res.writeHead(200, { 'Content-Type': url.pathname.endsWith('.js') ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         return res.end(await readFile(new URL(`.${url.pathname}`, import.meta.url)));
       }
-      if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, { stopped: await stopped(), work, busy, projects: await projects(), objectives: await listObjectives() });
+      if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, { stopped: await stopped(), work: work && await commissioned(), busy, projects: await projects(), objectives: await listObjectives() });
       if (req.method === 'GET' && url.pathname === '/api/report') return json(res, 200, dailyReport(await listObjectives()));
       if (req.method !== 'POST' || !['/api/objective', '/api/stop', '/api/resume', '/api/feedback'].includes(url.pathname)) return json(res, 404, { error: 'Not found' });
       if (req.headers.origin !== origin || req.headers['x-jarvis-csrf'] !== csrf || req.headers['content-type'] !== 'application/json') return json(res, 403, { error: 'Local session required' });

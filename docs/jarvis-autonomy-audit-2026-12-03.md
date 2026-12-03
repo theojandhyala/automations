@@ -36,3 +36,9 @@ Current caps: three refinement cycles, twelve model turns per Europe/London day,
 ## Next stage
 
 Use the official Claude Code Desktop scheduled-task feature if Desktop sessions are required: it supports local recurring tasks with worktrees while the app is open and Mac awake. This runner uses the CLI from a local process; the Desktop app does not drive the queue. Validate the profile on a real project build, Codex's actual write-mode flags, and one supervised end-to-end objective before enabling `serve --work`. Resolve source branches without discarding uncommitted work. Then connect read-only Cloudflare status through the existing authenticated owner API. A cloud task can run while the Mac is off, but its fresh clone cannot access local files without a separately authorized environment. The credential in the excluded Cast checkout must be revoked by the owner.
+
+## Subsequent staging work
+
+The operator now refuses `serve --work` until `commission <id>` records a successful supervised objective with real Codex and Claude turns and passing checks. Changing the operator's control code invalidates that gate. It saves a private daily Markdown report and carries the owner's earlier brand and product feedback in starter memory. The Git origin guard now requires the exact mapped repository on `github.com`, without embedded credentials. The default suite passes 11 tests; the macOS sandbox integration test remains opt-in and was last verified on a temporary fixture in the earlier Mac environment.
+
+This later cloud workspace has no Claude CLI or access to the user's Mac repositories. A Codex write-mode smoke was attempted only in an isolated disposable fixture; its nested Linux sandbox was refused by the host before any edit. No supervised business objective, real product build or live Cloudflare read-only connection was completed here. The draft remains uncommissioned.
