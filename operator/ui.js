@@ -9,7 +9,11 @@ async function post(path, data = {}) {
   return result;
 }
 async function refresh() {
-  const [state, report] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/api/report').then(r => r.json())]);
+  const reportRequest = fetch('/api/report').then(response => {
+    if (!response.ok) throw new Error('Daily report request failed');
+    return response.json();
+  }).catch(() => null);
+  const state = await fetch('/api/state').then(response => response.json());
   projectNames = state.projects;
   const select = byId('project'), previous = select.value;
   select.replaceChildren(...Object.entries(projectNames).map(([key, value]) => { const option = el('option', `${value.name}${value.local ? '' : ' · needs repo mapping'}`); option.value = key; return option; }));
@@ -29,7 +33,40 @@ async function refresh() {
     card.append(events); queue.append(card);
   }
   if (!state.objectives.length) queue.append(el('p', 'No objectives yet. Add one above.'));
-  byId('report').textContent = `${report.date}: ${report.objectives.length} objective(s) · ${report.objectives.filter(o => o.status === 'ready-for-owner-review').length} ready for review · ${report.objectives.filter(o => ['blocked', 'needs-work', 'stopped'].includes(o.status)).length} need attention`;
+  renderDailyReport(await reportRequest);
+}
+function renderDailyReport(data) {
+  const report = byId('report');
+  if (!Array.isArray(data?.objectives)) {
+    report.replaceChildren(el('p', 'Daily report unavailable.'));
+    return;
+  }
+  const { date, maxCycles, objectives } = data;
+  const ready = objectives.filter(o => o.status === 'ready-for-owner-review').length;
+  const attention = objectives.filter(o => ['blocked', 'needs-work', 'stopped'].includes(o.status)).length;
+  const summary = el('div', `${date}: ${objectives.length} objective(s) · ${ready} ready for review · ${attention} need attention`);
+  report.replaceChildren(summary);
+  if (!objectives.length) return;
+
+  const list = el('ul', '', 'report-objectives');
+  for (const objective of objectives) {
+    const project = projectNames[objective.project]?.name || objective.project;
+    const status = objective.status || 'unknown';
+    const cycle = objective.cycle ?? 0;
+    const cycleLabel = maxCycles == null ? String(cycle) : `${cycle}/${maxCycles}`;
+    const tests = objective.tests || [];
+    const passed = tests.filter(test => test.passed).length;
+    const testResult = tests.length ? `${passed} of ${tests.length} passed · ${tests.length - passed} failed` : 'No results recorded';
+    const item = el('li', '', 'card');
+    item.append(
+      el('h3', `${project}: ${objective.objective}`),
+      el('p', `Status: ${status} · Cycle: ${cycleLabel}`),
+      el('p', `Tests: ${testResult}`),
+      el('p', `Independent review: ${objective.review?.verdict || 'No verdict recorded'}`)
+    );
+    list.append(item);
+  }
+  report.append(list);
 }
 byId('objective').addEventListener('submit', async event => {
   event.preventDefault();

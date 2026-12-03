@@ -111,18 +111,26 @@ test('isolated cycle records tests and independent approval before owner review'
   const path = await repo('project');
   const item = await lib.submit('cast', 'Make a simple local feature change');
   let reviewInput = '';
+  let finalCycle = 0;
   const final = await runner.runObjective(item.id, {
     preflight: async () => {},
     prepareDependencies: async () => {},
     testSandbox: async () => ({}),
     makeWorktree: async () => path,
-    implement: async () => { await writeFile(join(path, 'feature.txt'), 'Working change\n'); return 'Feature created'; },
-    tests: async () => [{ command: 'fixture test', passed: true, output: 'pass' }],
-    review: async (_id, _path, material) => { reviewInput = material; return { verdict: 'pass', findings: [] }; }
+    implement: async () => { finalCycle++; await writeFile(join(path, 'feature.txt'), 'Working change\n'); return 'Feature created'; },
+    tests: async () => [{ command: 'fixture test', passed: finalCycle === 2, output: String(finalCycle) }],
+    review: async (_id, _path, material) => { reviewInput = material; return { verdict: finalCycle === 2 ? 'pass' : 'revise', findings: [] }; }
   });
   assert.equal(final.status, 'ready-for-owner-review');
   assert.match(reviewInput, /Working change/);
   assert.equal(final.report.review.verdict, 'pass');
+  const report = dailyReport(await lib.listObjectives());
+  const entry = report.objectives.find(objective => objective.id === final.id);
+  assert.equal(report.maxCycles, lib.LIMITS.cycles);
+  assert.equal(entry.status, 'ready-for-owner-review');
+  assert.equal(entry.cycle, 2);
+  assert.equal(entry.review.verdict, 'pass');
+  assert.deepEqual(entry.tests, [{ command: 'fixture test', passed: true, output: '2' }]);
   assert.ok(final.report.approvalRequired.includes('new public post'));
   assert.equal((await readFile(join(path, 'README.md'), 'utf8')), 'Existing product\n');
   assert.match(await readFile(join(lib.STATE_DIR, 'reports', `${lib.londonDay()}.md`), 'utf8'), /Independent review: pass/);
@@ -279,7 +287,7 @@ test('feedback form confirms saves and preserves the draft on error', async () =
     setInterval() {},
     fetch: async (path, options) => {
       if (path === '/api/state') return { json: () => ({ projects: { deadset: { name: 'DeadSet' } }, objectives: [] }) };
-      if (path === '/api/report') return { json: () => ({ objectives: [] }) };
+      if (path === '/api/report') return { ok: true, json: () => ({ objectives: [] }) };
       sent = { path, options };
       return new Promise(resolve => { resolveSave = resolve; });
     }
