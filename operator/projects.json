@@ -1,5 +1,5 @@
 {
-  "jarvis": {"name":"JARVIS", "repository":"theojandhyala/automations", "local":null, "tests":[["npm","--prefix","worker","run","typecheck"],["npm","--prefix","web","run","build"]]},
+  "jarvis": {"name":"JARVIS", "repository":"theojandhyala/automations", "local":null, "tests":[["npm","--prefix","operator","test"],["npm","--prefix","worker","run","typecheck"],["npm","--prefix","web","run","build"]]},
   "slope26": {"name":"Slope 26", "repository":"theojandhyala/Slope-26", "local":"/Users/theojandhyala/Documents/ChatGPT/afterline/Slope-26", "tests":[["node","--test"]]},
   "deadset": {"name":"DeadSet", "repository":"theojandhyala/deadsetfit-7cec12f1", "local":"/Users/theojandhyala/deadset", "tests":[["npm","test"]]},
   "cast": {"name":"Cast", "repository":"theojandhyala/cast-landing-page-build", "local":"/Users/theojandhyala/Documents/Cast Fishing App", "tests":[["npm","run","build"]]},

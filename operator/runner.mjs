@@ -76,7 +76,7 @@ export async function testSandbox(id, path, signal) {
 }
 
 export function dependencyRoots(project) {
-  return [...new Set(project.tests.filter(([bin]) => bin === 'npm' || bin === 'node').map(([, ...args]) => {
+  return [...new Set(project.tests.filter(([bin]) => bin === 'npm').map(([, ...args]) => {
     const index = args.indexOf('--prefix');
     return index < 0 ? '.' : args[index + 1];
   }))];
@@ -86,7 +86,11 @@ async function prepareDependencies(id, path, project, signal) {
   for (const root of dependencyRoots(project)) {
     const dir = join(path, root);
     if (await exists(join(dir, 'node_modules'))) continue;
-    if (!await exists(join(dir, 'package-lock.json'))) throw new Error(`Missing lockfile in ${root}; cannot install reproducible test dependencies`);
+    if (!await exists(join(dir, 'package-lock.json'))) {
+      const manifest = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
+      if (!['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].some(key => Object.keys(manifest[key] || {}).length)) continue;
+      throw new Error(`Missing lockfile in ${root}; cannot install reproducible test dependencies`);
+    }
     const lockfile = JSON.parse(await readFile(join(dir, 'package-lock.json'), 'utf8'));
     const entries = Object.values(lockfile.packages || {});
     if (entries.some(p => p.resolved && new URL(p.resolved).host !== 'registry.npmjs.org')) throw new Error(`Nonstandard package source in ${root}; dependency setup requires manual review`);

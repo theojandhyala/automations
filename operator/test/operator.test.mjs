@@ -36,7 +36,7 @@ test('queues six businesses, retains feedback, and strips paid credentials', asy
   assert.match(JSON.stringify(await lib.memory('deadset')), /workout screen readable/);
   assert.deepEqual(lib.safeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'charge-me', CLOUDFLARE_API_TOKEN: 'sensitive' }), { PATH: '/bin' });
   assert.throws(() => runner.parseReview('{"verdict":"pass"}'), /valid verdict/);
-  assert.deepEqual(runner.dependencyRoots({ tests: [['npm', '--prefix', 'web', 'run', 'build'], ['npm', '--prefix', 'worker', 'run', 'typecheck'], ['node', '--test']] }), ['web', 'worker', '.']);
+  assert.deepEqual(runner.dependencyRoots({ tests: [['npm', '--prefix', 'web', 'run', 'build'], ['npm', '--prefix', 'worker', 'run', 'typecheck'], ['node', '--test']] }), ['web', 'worker']);
   assert.equal(lib.assertGitHubRemote('https://github.com/theojandhyala/automations.git', 'theojandhyala/automations'), 'theojandhyala/automations');
   assert.equal(lib.assertGitHubRemote('git@github.com:theojandhyala/automations.git', 'theojandhyala/automations'), 'theojandhyala/automations');
   assert.throws(() => lib.assertGitHubRemote('https://evil.example/theojandhyala/automations', 'theojandhyala/automations'), /github.com/);
