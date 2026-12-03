@@ -1,0 +1,1 @@
+Cast is a fishing app. Prioritize useful, accurate angling decisions and clear product evidence. Preserve uncertainty where conditions vary. Do not fabricate catches, rankings, app results, or user stories. Promotional creative must pass the existing independent final-image review and owner approval before a new public post.

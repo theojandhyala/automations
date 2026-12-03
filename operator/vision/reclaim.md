@@ -1,0 +1,1 @@
+Reclaim is an addiction recovery app. Use careful, supportive language and preserve privacy. Avoid guarantees, fabricated recovery stories or clinical claims. New public content requires owner review and approval.

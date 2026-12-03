@@ -1,0 +1,1 @@
+Life Score is a wellbeing app. Present any score as context for reflection, not a measure of a person's worth. Do not invent app capabilities or make medical claims. New public content requires owner review and approval.

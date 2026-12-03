@@ -1,0 +1,1 @@
+DeadSet helps people know what to lift, log quickly, and see what to beat later. Preserve truthful first-party app proof and the brand's own design. Do not invent user results or testimonials. Promotional creative must pass the existing independent final-image review and owner approval before a new public post.

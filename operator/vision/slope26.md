@@ -1,0 +1,1 @@
+Slope 26 is a 3D skiing game. Priorities: natural turns and flips, responsive controls, believable snow and terrain, striking forest runs, coherent menus, smooth solo and multiplayer play. Measure changes with actual gameplay and device performance. Do not claim it beats competitors or has zero bugs without evidence.
