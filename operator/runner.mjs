@@ -64,6 +64,8 @@ function sandboxProfile(path, scratch) {
 }
 export async function testSandbox(id, path, signal) {
   if (process.platform !== 'darwin') throw new Error('Project test sandbox is configured for macOS only');
+  const gitDir = '/Library/Developer/CommandLineTools/usr/bin';
+  if (!await exists(join(gitDir, 'git'))) throw new Error('Command Line Tools Git is required for sandboxed project checks');
   const scratchPath = join(STATE_DIR, 'test-sandboxes', id);
   await mkdir(scratchPath, { recursive: true, mode: 0o700 });
   const scratch = await realpath(scratchPath);
@@ -72,7 +74,13 @@ export async function testSandbox(id, path, signal) {
   await writeFile(profile, sandboxProfile(worktree, scratch), { mode: 0o600 });
   await command('/usr/bin/sandbox-exec', ['-f', profile, '/usr/bin/true'], { cwd: worktree, signal, timeout: 10_000 });
   await command('/usr/bin/sandbox-exec', ['-f', profile, 'node', '--version'], { cwd: worktree, signal, timeout: 10_000 });
-  return { profile, scratch, worktree };
+  const probe = join(scratch, 'git-probe');
+  await mkdir(probe, { recursive: true, mode: 0o700 });
+  await command('/usr/bin/sandbox-exec', ['-f', profile, join(gitDir, 'git'), '-C', probe, 'init', '-q'], {
+    cwd: worktree, signal, timeout: 10_000,
+    env: { ...safeEnv(), PATH: `${gitDir}:${safeEnv().PATH}`, HOME: scratch, TMPDIR: scratch },
+  });
+  return { profile, scratch, worktree, gitDir };
 }
 
 export function dependencyRoots(project) {
@@ -149,7 +157,7 @@ async function tests(id, path, project, sandbox, signal) {
       const isGit = bin === 'git';
       const output = await command(isGit ? bin : '/usr/bin/sandbox-exec', isGit ? args : ['-f', sandbox.profile, bin, ...args], {
         cwd: isGit ? path : sandbox.worktree, signal, timeout: 12 * 60_000, maxBytes: 30_000,
-        env: isGit ? safeEnv() : { ...safeEnv(), HOME: sandbox.scratch, TMPDIR: sandbox.scratch, XDG_CONFIG_HOME: sandbox.scratch, npm_config_cache: sandbox.scratch },
+        env: isGit ? safeEnv() : { ...safeEnv(), PATH: `${sandbox.gitDir}:${safeEnv().PATH}`, HOME: sandbox.scratch, TMPDIR: sandbox.scratch, XDG_CONFIG_HOME: sandbox.scratch, npm_config_cache: sandbox.scratch },
       });
       results.push({ command: label, passed: true, output: output.slice(-2000) });
       await event(id, 'test-pass', label);
@@ -184,7 +192,6 @@ export async function runObjective(id, adapters = {}) {
     else await prepareDependencies(id, path, project, controller.signal);
     const sandbox = adapters.testSandbox ? await adapters.testSandbox(id, path, controller.signal) : await testSandbox(id, path, controller.signal);
     const started = Date.now();
-    const projectMemory = await memory(objective.project);
     let lastReview = null, lastTests = [], lastSummary = '';
     for (let cycle = 1; cycle <= LIMITS.cycles; cycle++) {
       if (controller.signal.aborted || await stopped()) throw new Error('Stopped by owner');
@@ -192,7 +199,15 @@ export async function runObjective(id, adapters = {}) {
       if (await dayTurns() > LIMITS.turnsPerDay - 2) throw new Error('Daily model budget needs two turns for implementation and review');
       await updateObjective(id, o => { o.cycle = cycle; });
       await event(id, 'cycle', `Cycle ${cycle}/${LIMITS.cycles}`);
-      const prompt = `JARVIS objective for ${project.name}: ${objective.description}\n\nVision: ${projectMemory.vision.slice(0, 8000)}\nPrior feedback: ${JSON.stringify(projectMemory.feedback).slice(0, 5000)}\nPrevious review: ${JSON.stringify(lastReview)}\nPrevious tests: ${JSON.stringify(lastTests)}\n\n${remoteActions}\nImplement or refine the objective in this branch. Keep existing behavior. Finish with a concise summary. Do not change protected infrastructure or secrets.`;
+      const projectMemory = await memory(objective.project);
+      // Keep the most recent complete notes within the prompt budget.
+      let priorFeedback = '';
+      for (const { at, text } of [...projectMemory.feedback].reverse()) {
+        const entry = `\n- ${at}: ${text}`;
+        if (priorFeedback.length + entry.length > 5000) break;
+        priorFeedback += entry;
+      }
+      const prompt = `JARVIS objective for ${project.name}: ${objective.description}\n\nVision: ${projectMemory.vision.slice(0, 8000)}\nPrior feedback: ${priorFeedback || 'None'}\nPrevious review: ${JSON.stringify(lastReview)}\nPrevious tests: ${JSON.stringify(lastTests)}\n\n${remoteActions}\nImplement or refine the objective in this branch. Keep existing behavior. Finish with a concise summary. Do not change protected infrastructure or secrets.`;
       lastSummary = adapters.implement ? await adapters.implement(id, path, prompt, controller.signal) : await implement(id, path, prompt, controller.signal);
       const currentHead = (await command('git', ['-C', path, 'rev-parse', 'HEAD'], { cwd: path })).trim();
       if (currentHead !== baseCommit) throw new Error('Agent committed in its worktree; inspect the branch before continuing');

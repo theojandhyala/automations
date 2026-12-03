@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { Readable } from 'node:stream';
+import { runInNewContext } from 'node:vm';
 
 const root = await mkdtemp(join(tmpdir(), 'jarvis-test-'));
+test.after(() => rm(root, { recursive: true, force: true }));
 process.env.JARVIS_STATE_DIR = join(root, 'state');
 const lib = await import('../lib.mjs');
 const runner = await import('../runner.mjs');
@@ -129,19 +131,36 @@ test('isolated cycle records tests and independent approval before owner review'
 test('failing review and tests consume a bounded number of cycles', async () => {
   const path = await repo('needs-work');
   const item = await lib.submit('slope26', 'Make a testable game improvement');
-  let attempts = 0;
+  const prompts = [];
+  const older = `Older note ${'a'.repeat(3900)}`;
+  const recent = `Keep turns gentle during refinement. ${'b'.repeat(3900)}`;
+  await lib.feedback('slope26', older);
+  await lib.feedback('slope26', 'Keep the course readable.');
   const final = await runner.runObjective(item.id, {
     preflight: async () => {},
     prepareDependencies: async () => {},
     testSandbox: async () => ({}),
     makeWorktree: async () => path,
-    implement: async () => { await writeFile(join(path, 'change.txt'), String(++attempts)); return 'Attempt'; },
+    implement: async (_id, _path, prompt) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) await lib.feedback('slope26', recent);
+      await writeFile(join(path, 'change.txt'), String(prompts.length));
+      return 'Attempt';
+    },
     tests: async () => [{ command: 'test', passed: false, output: 'failed' }],
     review: async () => ({ verdict: 'revise', findings: ['Fix the failed test'] })
   });
-  assert.equal(attempts, lib.LIMITS.cycles);
+  assert.equal(prompts.length, lib.LIMITS.cycles);
   assert.equal(final.status, 'needs-work');
   assert.equal(final.cycle, lib.LIMITS.cycles);
+  assert.doesNotMatch(prompts[0], /Keep turns gentle/);
+  assert.ok(prompts[0].includes(older));
+  for (const prompt of prompts.slice(1)) {
+    assert.ok(prompt.includes(recent));
+    assert.ok(prompt.indexOf('Keep the course readable.') > prompt.indexOf(recent));
+    assert.doesNotMatch(prompt, /Older note/);
+  }
+  assert.deepEqual((await lib.memory('slope26')).feedback.map(row => row.text), [older, 'Keep the course readable.', recent]);
 });
 
 test('emergency stop holds queued work and reports the block', async () => {
@@ -189,7 +208,7 @@ test('an abandoned running objective is marked interrupted without losing its wo
   assert.equal(after.worktree, '/tmp/held-branch');
 });
 
-test('local UI rejects cross-origin mutation and exposes daily report', async () => {
+test('local UI protects and persists business feedback and exposes the daily report', async () => {
   const { server, origin, handler } = createServer({ port: 9899 });
   async function request(method, url, headers = {}, body = '') {
     const req = Readable.from([body]);
@@ -201,7 +220,34 @@ test('local UI rejects cross-origin mutation and exposes daily report', async ()
   }
   try {
     const html = (await request('GET', '/')).text;
+    for (const id of ['feedback', 'feedback-text', 'feedback-notice']) assert.ok(html.includes(`id="${id}"`));
+    assert.match((await request('GET', '/ui.js')).text, /post\('\/api\/feedback'/);
     const csrf = html.match(/name="jarvis-csrf" content="([a-f0-9]+)"/)[1];
+    const headers = { origin, 'x-jarvis-csrf': csrf, 'content-type': 'application/json' };
+    const note = { project: 'unrivalled', text: 'Use approved footage in the next cycle.' };
+    const before = (await lib.memory(note.project)).feedback;
+    const otherBusiness = (await lib.memory('deadset')).feedback;
+    assert.equal(lib.STATE_DIR, join(root, 'state'));
+    for (const [requestHeaders, input, expectedStatus] of [
+      [{ ...headers, 'x-jarvis-csrf': 'invalid' }, note, 403],
+      [{ ...headers, origin: 'https://evil.example' }, note, 403],
+      [headers, { ...note, text: '' }, 400],
+      [headers, { ...note, text: '   ' }, 400],
+      [headers, { ...note, project: 'unknown' }, 400]
+    ]) {
+      const rejected = await request('POST', '/api/feedback', requestHeaders, JSON.stringify(input));
+      assert.equal(rejected.status, expectedStatus);
+      assert.deepEqual((await lib.memory(note.project)).feedback, before);
+    }
+    const saved = await request('POST', '/api/feedback', headers, JSON.stringify(note));
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.json(), { ok: true });
+    const after = (await lib.memory(note.project)).feedback;
+    assert.equal(after.length, before.length + 1);
+    assert.equal(after.at(-1).text, note.text);
+    const stored = JSON.parse(await readFile(join(lib.STATE_DIR, 'memory', `${note.project}.json`), 'utf8'));
+    assert.equal(stored.at(-1).text, note.text);
+    assert.deepEqual((await lib.memory('deadset')).feedback, otherBusiness);
     const blocked = await request('POST', '/api/stop', { origin: 'https://evil.example', 'x-jarvis-csrf': csrf, 'content-type': 'application/json' }, '{}');
     assert.equal(blocked.status, 403);
     const allowed = await request('POST', '/api/stop', { origin, 'x-jarvis-csrf': csrf, 'content-type': 'application/json' }, '{}');
@@ -209,4 +255,61 @@ test('local UI rejects cross-origin mutation and exposes daily report', async ()
     assert.equal((await request('GET', '/api/report')).json().date.length, 10);
   } finally { server.emit('close'); await lib.resume(); }
   assert.ok(dailyReport(await lib.listObjectives()).objectives.length);
+});
+
+test('feedback form confirms saves and preserves the draft on error', async () => {
+  const button = { disabled: false };
+  const handlers = new Map();
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, {
+      value: '', textContent: '', readOnly: false,
+      addEventListener: (_event, handler) => handlers.set(id, handler),
+      querySelector: () => button,
+      replaceChildren() {},
+      append() {}
+    });
+    return elements.get(id);
+  };
+  let resolveSave;
+  let sent;
+  const script = await readFile(new URL('../ui.js', import.meta.url), 'utf8');
+  runInNewContext(script, {
+    document: { getElementById: element, querySelector: () => ({ content: 'test-token' }), createElement: () => ({}) },
+    setInterval() {},
+    fetch: async (path, options) => {
+      if (path === '/api/state') return { json: () => ({ projects: { deadset: { name: 'DeadSet' } }, objectives: [] }) };
+      if (path === '/api/report') return { json: () => ({ objectives: [] }) };
+      sent = { path, options };
+      return new Promise(resolve => { resolveSave = resolve; });
+    }
+  });
+  await handlers.get('refresh')();
+  element('project').value = 'deadset';
+  const field = element('feedback-text');
+  const notice = element('feedback-notice');
+  const submit = () => handlers.get('feedback')({ preventDefault() {}, currentTarget: element('feedback') });
+
+  field.value = '  Keep logging simple.  ';
+  const saving = submit();
+  assert.equal(button.disabled, true);
+  assert.equal(field.readOnly, true);
+  assert.match(notice.textContent, /Saving/);
+  assert.equal(sent.path, '/api/feedback');
+  assert.equal(sent.options.headers['X-JARVIS-CSRF'], 'test-token');
+  assert.deepEqual(JSON.parse(sent.options.body), { project: 'deadset', text: 'Keep logging simple.' });
+  resolveSave({ ok: true, json: () => ({ ok: true }) });
+  await saving;
+  assert.equal(field.value, '');
+  assert.equal(notice.textContent, 'Feedback saved for DeadSet.');
+  assert.equal(button.disabled, false);
+
+  field.value = 'Keep this draft.';
+  const failing = submit();
+  resolveSave({ ok: false, json: () => ({ error: 'Local session required' }) });
+  await failing;
+  assert.equal(field.value, 'Keep this draft.');
+  assert.match(notice.textContent, /Could not save feedback for DeadSet.*Local session required/);
+  assert.equal(button.disabled, false);
+  assert.equal(field.readOnly, false);
 });

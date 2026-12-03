@@ -12,7 +12,7 @@ async function refresh() {
   const [state, report] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/api/report').then(r => r.json())]);
   projectNames = state.projects;
   const select = byId('project'), previous = select.value;
-  select.replaceChildren(...Object.entries(projectNames).filter(([key]) => key !== 'jarvis').map(([key, value]) => { const option = el('option', `${value.name}${value.local ? '' : ' · needs repo mapping'}`); option.value = key; return option; }));
+  select.replaceChildren(...Object.entries(projectNames).map(([key, value]) => { const option = el('option', `${value.name}${value.local ? '' : ' · needs repo mapping'}`); option.value = key; return option; }));
   if (previous) select.value = previous;
   byId('pulse').textContent = state.stopped ? 'STOPPED' : state.busy ? 'WORKING' : state.work ? 'WORKER ON' : 'VIEW ONLY';
   byId('limits').textContent = state.work ? 'Queue pickup is on. Each objective still checks sign-in, source freshness and the test sandbox before a model turn.' : 'View-only mode. Run the readiness checks and one supervised objective before enabling automatic queue pickup.';
@@ -35,6 +35,33 @@ byId('objective').addEventListener('submit', async event => {
   event.preventDefault();
   try { const created = await post('/api/objective', { project: byId('project').value, description: byId('description').value.trim() }); byId('description').value = ''; byId('notice').textContent = `Queued ${created.id}`; await refresh(); }
   catch (error) { byId('notice').textContent = error.message; }
+});
+byId('feedback').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  const field = byId('feedback-text');
+  const notice = byId('feedback-notice');
+  const project = byId('project').value;
+  const text = field.value.trim();
+  if (button.disabled) return;
+  if (!project || !text) {
+    notice.textContent = 'Select a business and enter feedback before saving.';
+    return;
+  }
+  const business = projectNames[project]?.name || project;
+  button.disabled = true;
+  field.readOnly = true;
+  notice.textContent = `Saving feedback for ${business}…`;
+  try {
+    await post('/api/feedback', { project, text });
+    field.value = '';
+    notice.textContent = `Feedback saved for ${business}.`;
+  } catch (error) {
+    notice.textContent = `Could not save feedback for ${business}. ${error.message}`;
+  } finally {
+    field.readOnly = false;
+    button.disabled = false;
+  }
 });
 byId('stop').addEventListener('click', async () => { try { await post('/api/stop'); await refresh(); } catch (e) { byId('notice').textContent = e.message; } });
 byId('resume').addEventListener('click', async () => { try { await post('/api/resume'); await refresh(); } catch (e) { byId('notice').textContent = e.message; } });

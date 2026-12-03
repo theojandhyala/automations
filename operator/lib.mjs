@@ -91,7 +91,7 @@ export async function event(id, type, detail) {
 }
 export async function feedback(project, text) {
   const config = await projects();
-  if (!config[project] || !text || text.length > 4000) throw new Error('Invalid project or feedback');
+  if (!config[project] || typeof text !== 'string' || !text.trim() || text.length > 4000) throw new Error('Invalid project or feedback');
   const path = join(STATE_DIR, 'memory', `${project}.json`);
   const rows = await readJSON(path, []);
   rows.push({ at: now(), text });
