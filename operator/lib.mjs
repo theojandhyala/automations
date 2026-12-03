@@ -250,7 +250,14 @@ export async function dayTurns() {
 }
 export async function validateWorktree(path) {
   const files = (await command('git', ['-C', path, 'ls-files'], { cwd: path })).split('\n');
-  const unsafe = files.find(f => /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|\.npmrc$|id_rsa$|credentials(?:\.|$)|service.account)/i.test(f));
+  const publicEnv = new Set(['web/.env.example', 'web/.env.production']);
+  const unsafe = files.find(f => !publicEnv.has(f) && /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|\.npmrc$|id_rsa$|credentials(?:\.|$)|service.account)/i.test(f));
   if (unsafe) throw new Error(`Tracked credential-looking file: ${unsafe}`);
+  for (const file of files.filter(f => publicEnv.has(f))) {
+    const lines = (await readFile(join(path, file), 'utf8')).split(/\r?\n/).map(line => line.trim());
+    if (lines.some(line => line && !line.startsWith('#') && !/^VITE_SUPABASE_(?:URL|ANON_KEY)=/.test(line))) {
+      throw new Error(`Unexpected key in public web environment file: ${file}`);
+    }
+  }
   return stat(path);
 }

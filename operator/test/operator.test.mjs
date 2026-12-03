@@ -44,6 +44,20 @@ test('queues six businesses, retains feedback, and strips paid credentials', asy
   assert.throws(() => lib.assertGitHubRemote('https://github.com/other/theojandhyala/automations', 'theojandhyala/automations'), /does not match/);
 });
 
+test('only the known public web environment files pass source validation', async () => {
+  const path = await repo('public-env');
+  await mkdir(join(path, 'web'));
+  await writeFile(join(path, 'web', '.env.example'), 'VITE_SUPABASE_URL=https://example.invalid\nVITE_SUPABASE_ANON_KEY=public-placeholder\n');
+  await writeFile(join(path, 'web', '.env.production'), '# public browser configuration\nVITE_SUPABASE_URL=https://example.invalid\n');
+  git(path, 'add', 'web');
+  await lib.validateWorktree(path);
+  await writeFile(join(path, 'web', '.env.production'), 'SERVICE_ROLE_KEY=secret\n');
+  await assert.rejects(lib.validateWorktree(path), /Unexpected key/);
+  await writeFile(join(path, 'web', '.env.local'), 'PRIVATE_KEY=secret\n');
+  git(path, 'add', 'web/.env.local');
+  await assert.rejects(lib.validateWorktree(path), /Tracked credential-looking file/);
+});
+
 test('large diffs fail closed instead of reaching review as truncated material', async () => {
   const path = await repo('large-diff');
   const item = await lib.submit('cast', 'Make a change larger than the review limit');

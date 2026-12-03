@@ -2,7 +2,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer, dailyReport } from './server.mjs';
-import { STATE_DIR, projects, readJSON, saveJSON, submit, stop, resume, stopped, feedback, listObjectives, readObjective, assertRepo, command, safeEnv, LIMITS, recoverInterrupted, commissioned, commissionObjective, writeDailyReport, assertGitHubRemote } from './lib.mjs';
+import { STATE_DIR, projects, readJSON, saveJSON, submit, stop, resume, stopped, feedback, listObjectives, readObjective, assertRepo, validateWorktree, command, safeEnv, LIMITS, recoverInterrupted, commissioned, commissionObjective, writeDailyReport, assertGitHubRemote } from './lib.mjs';
 import { runObjective } from './runner.mjs';
 
 const [action, ...args] = process.argv.slice(2);
@@ -15,6 +15,7 @@ async function main() {
         if (!p.local) throw new Error('Local repo not mapped');
         if (!p.tests?.length) throw new Error('Test command not configured');
         await assertRepo(p.local);
+        await validateWorktree(p.local);
         const remote = (await command('git', ['-C', p.local, 'remote', 'get-url', 'origin'], { cwd: p.local, timeout: 10_000 })).trim();
         assertGitHubRemote(remote, p.repository);
         const dirty = await command('git', ['-C', p.local, 'status', '--porcelain', '-z', '--untracked-files=no'], { cwd: p.local, timeout: 20_000 });
