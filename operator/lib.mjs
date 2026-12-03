@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 export const STATE_DIR = process.env.JARVIS_STATE_DIR || join(homedir(), 'Documents/ChatGPT/automations/.local/jarvis-operator');
 const registryPath = new URL('./projects.json', import.meta.url);
 export const LIMITS = Object.freeze({ cycles: 3, turnsPerDay: 12, minutes: 120, outputBytes: 100_000, commandMinutes: 35 });
-const forbiddenEnv = /(?:API_KEY|ACCESS_TOKEN|SECRET|PASSWORD|PRIVATE_KEY|CREDENTIAL|AUTH_TOKEN|CLOUDFLARE|SUPABASE|STRIPE|WRANGLER|AWS_|GITHUB_TOKEN|GH_TOKEN|ANTHROPIC_|OPENAI_|CLAUDE_CODE_USE_|CODEX_HOME)/i;
+const forbiddenEnv = /(?:API_KEY|ACCESS_TOKEN|SECRET|PASSWORD|PRIVATE_KEY|CREDENTIAL|AUTH_TOKEN|CLOUDFLARE|SUPABASE|STRIPE|WRANGLER|AWS_|GITHUB_TOKEN|GH_TOKEN|ANTHROPIC_|OPENAI_|CLAUDE_CODE_USE_)/i;
 
 export function safeEnv(env = process.env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !forbiddenEnv.test(key)));
@@ -101,20 +101,30 @@ export async function assertRepo(path) {
 export function command(bin, args, { cwd, input, timeout = 60_000, signal, maxBytes = LIMITS.outputBytes, env = safeEnv() } = {}) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
-    let output = '', bytes = 0, done = false;
-    const kill = () => { if (done) return; try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } };
-    const timer = setTimeout(kill, timeout);
-    signal?.addEventListener('abort', kill, { once: true });
-    const append = chunk => { bytes += chunk.length; if (bytes <= maxBytes) output += chunk.toString(); else kill(); };
+    let output = '', done = false, reason = null, grace;
+    const finish = (error, value) => {
+      if (done) return;
+      done = true; clearTimeout(timer); clearTimeout(grace); signal?.removeEventListener('abort', abort);
+      if (error) reject(error); else resolvePromise(value);
+    };
+    const send = code => { try { if (process.platform !== 'win32') process.kill(-child.pid, code); else child.kill(code); } catch { try { child.kill(code); } catch {} } };
+    const kill = message => {
+      if (done || reason) return;
+      reason = message; send('SIGTERM');
+      grace = setTimeout(() => { send('SIGKILL'); finish(new Error(reason)); }, 3000);
+    };
+    const abort = () => kill('Stopped by owner');
+    const timer = setTimeout(() => kill(`Command timed out after ${timeout} ms`), timeout);
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
+    const append = chunk => { if (done) return; output = (output + chunk.toString()).slice(-maxBytes); };
     child.stdout.on('data', append); child.stderr.on('data', append);
-    child.on('error', error => { done = true; clearTimeout(timer); reject(error); });
+    child.on('error', error => finish(error));
     child.on('close', code => {
       if (done) return;
-      done = true; clearTimeout(timer); signal?.removeEventListener('abort', kill);
-      if (signal?.aborted) return reject(new Error('Stopped by owner'));
-      if (bytes > maxBytes) return reject(new Error(`Command output exceeded ${maxBytes} bytes`));
-      if (code !== 0) return reject(new Error(`${bin} exited ${code}: ${output.slice(-1800)}`));
-      resolvePromise(output);
+      if (reason) return finish(new Error(reason));
+      if (code !== 0) return finish(new Error(`${bin} exited ${code}: ${output.slice(-1800)}`));
+      finish(null, output);
     });
     child.stdin.on('error', () => {});
     child.stdin.end(input || '');
@@ -127,15 +137,40 @@ export async function lock() {
   try { fd = await open(path, 'wx', 0o600); }
   catch (error) {
     if (error.code !== 'EEXIST') throw error;
-    const pid = Number((await readFile(path, 'utf8')).trim());
-    let active = true;
-    try { process.kill(pid, 0); } catch (check) { if (check.code === 'ESRCH') active = false; }
-    if (active || !Number.isSafeInteger(pid) || pid < 1) throw new Error('Another JARVIS run is active (or its lock needs inspection)');
-    await rm(path, { force: true });
-    fd = await open(path, 'wx', 0o600);
+    const reaperPath = join(STATE_DIR, 'runner.reaper.lock');
+    let reaper;
+    try { reaper = await open(reaperPath, 'wx', 0o600); }
+    catch { throw new Error('Another JARVIS run or lock recovery is active'); }
+    try {
+      const pid = Number((await readFile(path, 'utf8')).trim());
+      let active = true;
+      if (Number.isSafeInteger(pid) && pid > 0) {
+        try { process.kill(pid, 0); } catch (check) { if (check.code === 'ESRCH') active = false; }
+      }
+      if (active) throw new Error('Another JARVIS run is active (or its lock needs inspection)');
+      await rm(path, { force: true });
+      fd = await open(path, 'wx', 0o600);
+      await fd.writeFile(`${process.pid}\n`);
+    } finally { await reaper.close(); await rm(reaperPath, { force: true }); }
   }
-  await fd.writeFile(`${process.pid}\n`);
+  if (await fd.stat().then(s => s.size === 0)) await fd.writeFile(`${process.pid}\n`);
   return async () => { await fd.close(); await rm(path, { force: true }); };
+}
+export async function recoverInterrupted() {
+  const path = join(STATE_DIR, 'runner.lock');
+  const value = await readFile(path, 'utf8').catch(e => e.code === 'ENOENT' ? null : Promise.reject(e));
+  if (value !== null) {
+    const pid = Number(value.trim());
+    if (!Number.isSafeInteger(pid) || pid < 1) return 0;
+    try { process.kill(pid, 0); return 0; } catch (error) { if (error.code !== 'ESRCH') return 0; }
+  }
+  const items = await listObjectives();
+  const running = items.filter(o => o.status === 'running');
+  for (const item of running) {
+    await updateObjective(item.id, o => { o.status = 'interrupted'; o.report = { error: 'Previous operator process ended. Inspect its worktree before submitting a new objective.', worktree: o.worktree }; });
+    await event(item.id, 'interrupted', 'Recovered state after operator process ended');
+  }
+  return running.length;
 }
 export async function dayTurns() {
   const items = await listObjectives();

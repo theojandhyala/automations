@@ -2,7 +2,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer, dailyReport } from './server.mjs';
-import { STATE_DIR, projects, readJSON, saveJSON, submit, stop, resume, stopped, feedback, listObjectives, readObjective, assertRepo, command, safeEnv, LIMITS } from './lib.mjs';
+import { STATE_DIR, projects, readJSON, saveJSON, submit, stop, resume, stopped, feedback, listObjectives, readObjective, assertRepo, command, safeEnv, LIMITS, recoverInterrupted } from './lib.mjs';
 import { runObjective } from './runner.mjs';
 
 const [action, ...args] = process.argv.slice(2);
@@ -11,13 +11,26 @@ async function main() {
     const registry = await projects();
     const results = {};
     for (const [slug, p] of Object.entries(registry)) {
-      try { if (!p.local) throw new Error('Local repo not mapped'); await assertRepo(p.local); results[slug] = `ready: ${p.local}`; }
+      try {
+        if (!p.local) throw new Error('Local repo not mapped');
+        if (!p.tests?.length) throw new Error('Test command not configured');
+        await assertRepo(p.local);
+        const remote = (await command('git', ['-C', p.local, 'remote', 'get-url', 'origin'], { cwd: p.local, timeout: 10_000 })).trim();
+        if (/^https?:\/\//i.test(remote) && new URL(remote).username) throw new Error('Origin contains embedded credentials');
+        if (!remote.replace(/\.git$/, '').toLowerCase().endsWith(p.repository.toLowerCase())) throw new Error('Origin does not match mapped repository');
+        const dirty = await command('git', ['-C', p.local, 'status', '--porcelain', '-z', '--untracked-files=no'], { cwd: p.local, timeout: 20_000 });
+        if (dirty) throw new Error('Source checkout has uncommitted changes');
+        await command('git', ['-C', p.local, 'rev-parse', '@{upstream}'], { cwd: p.local, timeout: 10_000 });
+        const behind = Number((await command('git', ['-C', p.local, 'rev-list', '--count', 'HEAD..@{upstream}'], { cwd: p.local, timeout: 10_000 })).trim());
+        if (behind) throw new Error(`${behind} commits behind cached upstream`);
+        results[slug] = `source checks pass (remote fetch and sandbox still required): ${p.local}`;
+      }
       catch (error) { results[slug] = `blocked: ${error.message}`; }
     }
-    for (const [name, bin, argv] of [['Codex', 'codex', ['login', 'status']], ['Claude Code', 'claude', ['auth', 'status']]]) {
-      try { await command(bin, argv, { timeout: 15_000, env: safeEnv() }); results[name] = 'CLI signed in'; }
-      catch (error) { results[name] = `not verified: ${error.message}`; }
-    }
+    try { const status = await command('codex', ['login', 'status'], { timeout: 15_000, env: safeEnv() }); results.Codex = /Logged in using ChatGPT/i.test(status) ? 'ChatGPT CLI sign-in verified' : 'blocked: ChatGPT CLI sign-in not verified'; }
+    catch (error) { results.Codex = `blocked: ${error.message}`; }
+    try { const status = JSON.parse(await command('claude', ['auth', 'status'], { timeout: 15_000, env: safeEnv() })); results['Claude Code CLI'] = status.loggedIn && status.apiProvider === 'firstParty' && !/api.?key/i.test(status.authMethod || '') ? 'subscription CLI sign-in verified' : 'blocked: subscription CLI sign-in not verified'; }
+    catch { results['Claude Code CLI'] = 'blocked: subscription CLI sign-in not verified'; }
     console.log(JSON.stringify({ stopped: await stopped(), limits: LIMITS, stateDir: STATE_DIR, results }, null, 2));
   } else if (action === 'objective') {
     console.log(JSON.stringify(await submit(args[0], args.slice(1).join(' ')), null, 2));
@@ -56,10 +69,13 @@ async function main() {
     console.log(JSON.stringify(dailyReport(await listObjectives(), args[0]), null, 2));
   } else if (action === 'serve') {
     const work = args.includes('--work');
+    await recoverInterrupted();
     const { server, origin } = createServer({ work });
     server.listen(8788, '127.0.0.1', () => console.log(`JARVIS operator: ${origin} (${work ? 'queue worker enabled' : 'view only'})`));
+  } else if (action === 'recover') {
+    console.log(`Marked ${await recoverInterrupted()} abandoned objective(s) as interrupted; inspect their worktrees before new work.`);
   } else {
-    console.log('JARVIS operator: doctor | objective <project> <text> | serve --work | run <id> | status [id] | report [YYYY-MM-DD] | feedback <project> <text> | vision <project> <text> | configure <project> <repo-path> | configure-test <project> npm:build|npm:test|node:test | stop | resume');
+    console.log('JARVIS operator: doctor | objective <project> <text> | serve [--work] | run <id> | status [id] | report [YYYY-MM-DD] | feedback <project> <text> | vision <project> <text> | configure <project> <repo-path> | configure-test <project> npm:build|npm:test|node:test | stop | resume | recover');
   }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

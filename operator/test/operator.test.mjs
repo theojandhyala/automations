@@ -46,6 +46,7 @@ test('isolated cycle records tests and independent approval before owner review'
   const final = await runner.runObjective(item.id, {
     preflight: async () => {},
     prepareDependencies: async () => {},
+    testSandbox: async () => ({}),
     makeWorktree: async () => path,
     implement: async () => { await writeFile(join(path, 'feature.txt'), 'Working change\n'); return 'Feature created'; },
     tests: async () => [{ command: 'fixture test', passed: true, output: 'pass' }],
@@ -65,6 +66,7 @@ test('failing review and tests consume a bounded number of cycles', async () => 
   const final = await runner.runObjective(item.id, {
     preflight: async () => {},
     prepareDependencies: async () => {},
+    testSandbox: async () => ({}),
     makeWorktree: async () => path,
     implement: async () => { await writeFile(join(path, 'change.txt'), String(++attempts)); return 'Attempt'; },
     tests: async () => [{ command: 'test', passed: false, output: 'failed' }],
@@ -82,6 +84,42 @@ test('emergency stop holds queued work and reports the block', async () => {
   assert.equal((await lib.readObjective(item.id)).status, 'queued');
   await lib.resume();
   assert.equal(await lib.stopped(), false);
+});
+
+test('emergency stop aborts an active objective and leaves it stopped', async () => {
+  const path = await repo('active-stop');
+  const item = await lib.submit('cast', 'Run long enough to trigger the emergency stop');
+  const run = runner.runObjective(item.id, {
+    preflight: async () => {}, prepareDependencies: async () => {}, testSandbox: async () => ({}), makeWorktree: async () => path,
+    implement: (_id, _path, _prompt, signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('Stopped by owner')), { once: true })),
+  });
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await lib.stop();
+  await assert.rejects(run, /Stopped by owner/);
+  assert.equal((await lib.readObjective(item.id)).status, 'stopped');
+  await lib.resume();
+});
+
+test('test sandbox failure blocks before an agent turn', async () => {
+  const path = await repo('sandbox-hold');
+  const item = await lib.submit('deadset', 'Make a safe workout change');
+  let modelRan = false;
+  await assert.rejects(runner.runObjective(item.id, {
+    preflight: async () => {}, prepareDependencies: async () => {}, makeWorktree: async () => path,
+    testSandbox: async () => { throw new Error('sandbox unavailable'); },
+    implement: async () => { modelRan = true; }
+  }), /sandbox unavailable/);
+  assert.equal(modelRan, false);
+  assert.equal((await lib.readObjective(item.id)).status, 'blocked');
+});
+
+test('an abandoned running objective is marked interrupted without losing its worktree', async () => {
+  const item = await lib.submit('reclaim', 'Improve a testable onboarding flow');
+  await lib.updateObjective(item.id, o => { o.status = 'running'; o.worktree = '/tmp/held-branch'; });
+  assert.ok(await lib.recoverInterrupted() >= 1);
+  const after = await lib.readObjective(item.id);
+  assert.equal(after.status, 'interrupted');
+  assert.equal(after.worktree, '/tmp/held-branch');
 });
 
 test('local UI rejects cross-origin mutation and exposes daily report', async () => {

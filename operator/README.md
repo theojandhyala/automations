@@ -4,14 +4,14 @@ This adds a local development loop beside the existing JARVIS dashboard and Clou
 
 ## Start
 
-From this repository, with Node 20+, Claude Code and Codex installed and signed in:
+From this repository, with Node 20+, inspect readiness first:
 
 ```sh
 node operator/cli.mjs doctor
-node operator/cli.mjs serve --work
+node operator/cli.mjs serve
 ```
 
-Open `http://127.0.0.1:8788` on this Mac. Submit one objective and leave the process running while you are at school. The operator creates a `jarvis/<objective-id>` Git worktree in the mapped repository, uses Codex in `workspace-write` with network disabled, runs configured checks, asks Claude Code for an independent no-tools review, and refines up to three cycles. The final branch is left for owner review. It is never merged, pushed, deployed or published by this process.
+Open `http://127.0.0.1:8788` on this Mac to see the queue and submit an objective. **The unattended worker is not commissioned yet**: Claude Code Desktop sign-in does not authenticate the terminal CLI, and the test sandbox has not passed a real Mac smoke test. `serve --work` enables pickup only after those gates pass. The operator is designed to create a `jarvis/<objective-id>` Git worktree in a clean, up-to-date mapped repository, use Codex in `workspace-write` with network disabled, run configured checks inside a macOS sandbox, ask Claude Code for an independent no-tools review, and refine up to three cycles. The final branch is left for owner review. It is never merged, pushed, deployed or published by this process.
 
 CLI examples:
 
@@ -26,13 +26,13 @@ node operator/cli.mjs stop
 node operator/cli.mjs resume
 ```
 
-`stop` sets a persistent emergency stop and terminates an active model process. `resume` is explicit. A 12-turn daily cap, three-cycle cap, two-hour objective deadline, per-command timeout and output cap constrain work. The local UI polls progress every four seconds and shows queue, tests, review findings and a daily report. State and memory live in the ignored `.local/jarvis-operator` folder in the user's automations checkout; set `JARVIS_STATE_DIR` to choose another private location. The runner strips API keys and provider tokens from subprocess environments. It checks tracked credential-looking files and protected changes. CLI subscription sign-in is verified by `doctor`; no API key is needed. Do not set an Anthropic API key if intending to use the Claude subscription.
+`stop` sets a persistent emergency stop and sends SIGTERM then SIGKILL to an active process group. `resume` is explicit. A 12-turn daily cap, three-cycle cap, two-hour objective deadline, per-command timeout and captured-output cap constrain work. The local UI polls progress every four seconds and shows queue, tests, review findings and a daily report. State and memory live in the ignored `.local/jarvis-operator` folder in the user's automations checkout; set `JARVIS_STATE_DIR` to choose another private location. The runner strips API keys and provider tokens from subprocess environments. It checks tracked credential-looking files and protected changes. `doctor` checks CLI subscription sign-in; the Claude Code desktop app is a separate session.
 
-For repositories with npm build checks, JARVIS installs lockfile-pinned dependencies in its isolated worktree with `npm ci --ignore-scripts --no-audit --no-fund` before editing. This uses the package registry and may fail offline. Package scripts for the configured test/build still run and are not a hardened security boundary.
+For repositories with npm build checks, JARVIS installs lockfile-pinned dependencies from the official npm registry in its isolated worktree with `npm ci --ignore-scripts --no-audit --no-fund` before editing. Project build/test scripts run only through a restrictive `sandbox-exec` profile: no network, no home credential access, and writes confined to the worktree and a private scratch folder. A failed sandbox smoke test blocks the objective before any model turn. This profile still needs validation on a normal Mac and is not a substitute for a dedicated VM.
 
 ## Current project mappings
 
-`projects.json` records all six businesses and JARVIS. Slope 26, Cast and Unrivalled Studio have observed local Git paths. The Cast checkout points to `cast-landing-page-build`; a separate `Cast-Fishing-App` repository also exists on GitHub. DeadSet, Reclaim and Life Score have GitHub repositories but no verified local checkout in the searched development folders, so use `configure` after cloning them and `configure-test <project> npm:build|npm:test|node:test` after inspecting their scripts. A run checks the origin remote, fetches the latest tracked branch, blocks stale local branches, and refuses projects without a test command. The `doctor` command checks actual paths before a run. The current Slope 26 checkout is behind its tracked branch and will be blocked until updated safely.
+`projects.json` records all six businesses and JARVIS. Slope 26, Cast, DeadSet, Reclaim, Life Score and Unrivalled Studio have observed local paths. The active `~/deadset` checkout points to `deadsetfit-7cec12f1`; a separate `DeadSet` repository exists. The observed Cast checkout points to `cast-landing-page-build`; another `Cast-Fishing-App` checkout has a credential in its Git remote URL and is excluded. Life Score and Unrivalled Studio have no verified `origin` in their local checkout. JARVIS itself has no runnable checkout mapping until the current release base is chosen. A run refuses dirty source trees, mismatched remotes, missing upstream, stale branches, and missing test commands. Several current local trees will remain blocked until their own work is safely reconciled.
 
 ## Release boundaries and next stage
 
