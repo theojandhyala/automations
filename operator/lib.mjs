@@ -144,7 +144,7 @@ export async function dayTurns() {
 }
 export async function validateWorktree(path) {
   const files = (await command('git', ['-C', path, 'ls-files'], { cwd: path })).split('\n');
-  const unsafe = files.find(f => /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|id_rsa$|credentials(?:\.|$)|service.account)/i.test(f));
+  const unsafe = files.find(f => /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|\.npmrc$|id_rsa$|credentials(?:\.|$)|service.account)/i.test(f));
   if (unsafe) throw new Error(`Tracked credential-looking file: ${unsafe}`);
   return stat(path);
 }

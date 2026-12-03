@@ -36,6 +36,7 @@ test('queues six businesses, retains feedback, and strips paid credentials', asy
   assert.match(JSON.stringify(await lib.memory('deadset')), /workout screen readable/);
   assert.deepEqual(lib.safeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'charge-me', CLOUDFLARE_API_TOKEN: 'sensitive' }), { PATH: '/bin' });
   assert.throws(() => runner.parseReview('{"verdict":"pass"}'), /valid verdict/);
+  assert.deepEqual(runner.dependencyRoots({ tests: [['npm', '--prefix', 'web', 'run', 'build'], ['npm', '--prefix', 'worker', 'run', 'typecheck'], ['node', '--test']] }), ['web', 'worker']);
 });
 
 test('isolated cycle records tests and independent approval before owner review', async () => {
@@ -44,6 +45,7 @@ test('isolated cycle records tests and independent approval before owner review'
   let reviewInput = '';
   const final = await runner.runObjective(item.id, {
     preflight: async () => {},
+    prepareDependencies: async () => {},
     makeWorktree: async () => path,
     implement: async () => { await writeFile(join(path, 'feature.txt'), 'Working change\n'); return 'Feature created'; },
     tests: async () => [{ command: 'fixture test', passed: true, output: 'pass' }],
@@ -62,6 +64,7 @@ test('failing review and tests consume a bounded number of cycles', async () => 
   let attempts = 0;
   const final = await runner.runObjective(item.id, {
     preflight: async () => {},
+    prepareDependencies: async () => {},
     makeWorktree: async () => path,
     implement: async () => { await writeFile(join(path, 'change.txt'), String(++attempts)); return 'Attempt'; },
     tests: async () => [{ command: 'test', passed: false, output: 'failed' }],

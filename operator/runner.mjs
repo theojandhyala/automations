@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { STATE_DIR, LIMITS, projects, readObjective, updateObjective, event, memory, stopped, lock, dayTurns, command, safeEnv, assertRepo, validateWorktree } from './lib.mjs';
 
@@ -50,6 +50,26 @@ async function assertChangesSafe(path) {
   const protectedFile = paths.find(p => protectedPaths.test(p));
   if (protectedFile) throw new Error(`Protected file changed: ${protectedFile}`);
   return paths;
+}
+
+export function dependencyRoots(project) {
+  return [...new Set(project.tests.filter(([bin]) => bin === 'npm').map(([, ...args]) => {
+    const index = args.indexOf('--prefix');
+    return index < 0 ? '.' : args[index + 1];
+  }))];
+}
+async function exists(path) { return access(path).then(() => true, () => false); }
+async function prepareDependencies(id, path, project, signal) {
+  for (const root of dependencyRoots(project)) {
+    const dir = join(path, root);
+    if (await exists(join(dir, 'node_modules'))) continue;
+    if (!await exists(join(dir, 'package-lock.json'))) throw new Error(`Missing lockfile in ${root}; cannot install reproducible test dependencies`);
+    await event(id, 'setup', `Installing locked dependencies in ${root}`);
+    await command('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+      cwd: dir, signal, timeout: 12 * 60_000, maxBytes: 30_000,
+      env: { ...safeEnv(), npm_config_update_notifier: 'false' },
+    });
+  }
 }
 
 async function diff(path) {
@@ -124,6 +144,8 @@ export async function runObjective(id, adapters = {}) {
     controller = new AbortController();
     monitor = setInterval(() => { stopped().then(stop => { if (stop) controller.abort(); }).catch(() => controller.abort()); }, 800);
     deadlineTimer = setTimeout(() => { expired = true; controller.abort(); }, LIMITS.minutes * 60_000);
+    if (adapters.prepareDependencies) await adapters.prepareDependencies(id, path, project, controller.signal);
+    else await prepareDependencies(id, path, project, controller.signal);
     const started = Date.now();
     const projectMemory = await memory(objective.project);
     let lastReview = null, lastTests = [], lastSummary = '';
