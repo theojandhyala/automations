@@ -1,6 +1,6 @@
 import { mkdir, readFile, access, writeFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { STATE_DIR, LIMITS, projects, readObjective, updateObjective, event, memory, stopped, lock, dayTurns, command, safeEnv, gitFetchEnv, assertRepo, validateWorktree, writeDailyReport, assertGitHubRemote } from './lib.mjs';
+import { STATE_DIR, LIMITS, projects, readObjective, updateObjective, event, memory, stopped, lock, dayTurns, command, safeEnv, networkSetupEnv, assertRepo, validateWorktree, writeDailyReport, assertGitHubRemote } from './lib.mjs';
 
 const remoteActions = 'No network calls, spending, publishing, deployments, pushes, merges, account changes, or production data writes. Only edit this isolated branch. Do not access secrets or files outside this worktree.';
 const protectedPaths = /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|\.npmrc$|\.mcp\.json$|CLAUDE\.md$|\.claude\/settings(?:\.local)?\.json$|\.github\/workflows\/|wrangler\.jsonc$|wrangler\.toml$|credentials(?:\.|$)|service.account)/i;
@@ -33,7 +33,7 @@ export async function makeWorktree(id, project) {
   const dirty = await command('git', ['-C', repo, 'status', '--porcelain', '-z', '--untracked-files=no'], { cwd: repo, timeout: 20_000 });
   if (dirty) throw new Error('Source checkout has uncommitted changes; preserve and finish them before autonomous work');
   await command('git', ['-C', repo, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], { cwd: repo, timeout: 10_000 });
-  await command('git', ['-c', 'core.hooksPath=/dev/null', '-C', repo, 'fetch', '--no-tags', 'origin'], { cwd: repo, timeout: 60_000, env: { ...gitFetchEnv(), GIT_TERMINAL_PROMPT: '0' } });
+  await command('git', ['-c', 'core.hooksPath=/dev/null', '-C', repo, 'fetch', '--no-tags', 'origin'], { cwd: repo, timeout: 60_000, env: { ...networkSetupEnv(), GIT_TERMINAL_PROMPT: '0' } });
   const behind = Number((await command('git', ['-C', repo, 'rev-list', '--count', 'HEAD..@{upstream}'], { cwd: repo, timeout: 15_000 })).trim());
   if (behind > 0) throw new Error(`Local branch is ${behind} commits behind its tracked upstream; update safely before autonomous work`);
   const dest = join(STATE_DIR, 'worktrees', id);
@@ -107,7 +107,7 @@ async function prepareDependencies(id, path, project, signal) {
     const scratch = join(STATE_DIR, 'npm-cache', id); await mkdir(scratch, { recursive: true, mode: 0o700 });
     await command('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
       cwd: dir, signal, timeout: 12 * 60_000, maxBytes: 30_000,
-      env: { ...safeEnv(), HOME: scratch, TMPDIR: scratch, npm_config_cache: scratch, npm_config_userconfig: join(scratch, 'user.npmrc'), npm_config_globalconfig: join(scratch, 'global.npmrc'), npm_config_update_notifier: 'false' },
+      env: { ...networkSetupEnv(), HOME: scratch, TMPDIR: scratch, npm_config_cache: scratch, npm_config_userconfig: join(scratch, 'user.npmrc'), npm_config_globalconfig: join(scratch, 'global.npmrc'), npm_config_update_notifier: 'false' },
     });
   }
 }

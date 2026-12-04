@@ -37,7 +37,7 @@ test('queues six businesses, retains feedback, and strips paid credentials', asy
   await lib.feedback('deadset', 'Keep the workout screen readable.');
   assert.match(JSON.stringify(await lib.memory('deadset')), /workout screen readable/);
   assert.deepEqual(lib.safeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'charge-me', CLOUDFLARE_API_TOKEN: 'sensitive' }), { PATH: '/bin' });
-  assert.deepEqual(lib.gitFetchEnv({ PATH: '/bin', HTTPS_PROXY: 'http://proxy.invalid:8080', ANTHROPIC_API_KEY: 'charge-me' }), { PATH: '/bin', HTTPS_PROXY: 'http://proxy.invalid:8080' });
+  assert.deepEqual(lib.networkSetupEnv({ PATH: '/bin', HTTPS_PROXY: 'http://proxy.invalid:8080', ANTHROPIC_API_KEY: 'charge-me' }), { PATH: '/bin', HTTPS_PROXY: 'http://proxy.invalid:8080' });
   assert.throws(() => runner.parseReview('{"verdict":"pass"}'), /valid verdict/);
   assert.deepEqual(runner.dependencyRoots({ tests: [['npm', '--prefix', 'web', 'run', 'build'], ['npm', '--prefix', 'worker', 'run', 'typecheck'], ['node', '--test']] }), ['web', 'worker']);
   assert.equal(lib.assertGitHubRemote('https://github.com/theojandhyala/automations.git', 'theojandhyala/automations'), 'theojandhyala/automations');
