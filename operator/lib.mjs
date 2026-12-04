@@ -12,6 +12,12 @@ const allowedEnv = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 
 export function safeEnv(env = process.env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => allowedEnv.has(key)));
 }
+// Git's fetch runs before the isolated model and test processes. Some Macs reach GitHub
+// through an HTTPS proxy; pass only proxy routing to this one validated remote fetch.
+export function gitFetchEnv(env = process.env) {
+  const proxyKeys = new Set(['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'all_proxy', 'no_proxy']);
+  return { ...safeEnv(env), ...Object.fromEntries(Object.entries(env).filter(([key]) => proxyKeys.has(key))) };
+}
 export async function projects() {
   const defaults = JSON.parse(await readFile(registryPath, 'utf8'));
   const overrides = await readJSON(join(STATE_DIR, 'projects.json'), {});
