@@ -4,6 +4,7 @@ import { STATE_DIR, LIMITS, projects, readObjective, updateObjective, event, mem
 
 const remoteActions = 'No network calls, spending, publishing, deployments, pushes, merges, account changes, or production data writes. Only edit this isolated branch. Do not access secrets or files outside this worktree.';
 const protectedPaths = /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars$|\.npmrc$|\.mcp\.json$|CLAUDE\.md$|\.claude\/settings(?:\.local)?\.json$|\.github\/workflows\/|wrangler\.jsonc$|wrangler\.toml$|credentials(?:\.|$)|service.account)/i;
+export const REVIEW_DIFF_BYTES = 150_000;
 
 export function parseReview(output) {
   let value = JSON.parse(output);
@@ -113,7 +114,7 @@ async function prepareDependencies(id, path, project, signal) {
 
 async function diff(path) {
   await command('git', ['-C', path, 'add', '-N', '.'], { cwd: path });
-  return command('git', ['-C', path, 'diff', '--no-ext-diff', 'HEAD'], { cwd: path, maxBytes: 60_000, failOnOverflow: true });
+  return command('git', ['-C', path, 'diff', '--no-ext-diff', 'HEAD'], { cwd: path, maxBytes: REVIEW_DIFF_BYTES, failOnOverflow: true });
 }
 
 async function modelTurn(id, provider, bin, args, path, prompt, signal) {

@@ -66,12 +66,28 @@ test('large diffs fail closed instead of reaching review as truncated material',
   let reviewed = false;
   await assert.rejects(runner.runObjective(item.id, {
     preflight: async () => {}, prepareDependencies: async () => {}, testSandbox: async () => ({}), makeWorktree: async () => path,
-    implement: async () => { await writeFile(join(path, 'large.txt'), 'a'.repeat(65_000)); return 'Large change'; },
+    implement: async () => { await writeFile(join(path, 'large.txt'), 'a'.repeat(runner.REVIEW_DIFF_BYTES + 1)); return 'Large change'; },
     tests: async () => [{ command: 'fixture', passed: true }],
     review: async () => { reviewed = true; return { verdict: 'pass', findings: [] }; }
-  }), /exceeded 60000 bytes/);
+  }), /exceeded 150000 bytes/);
   assert.equal(reviewed, false);
   assert.equal((await lib.readObjective(item.id)).status, 'blocked');
+});
+
+test('a reviewable large change reaches the reviewer without truncation', async () => {
+  const path = await repo('reviewable-diff');
+  const item = await lib.submit('slope26', 'Review a complete large game change');
+  const marker = 'END_OF_REVIEWED_CHANGE';
+  let reviewed = '';
+  const final = await runner.runObjective(item.id, {
+    preflight: async () => {}, prepareDependencies: async () => {}, testSandbox: async () => ({}), makeWorktree: async () => path,
+    implement: async () => { await writeFile(join(path, 'game-change.txt'), 'a'.repeat(105_000) + marker); return 'Game change'; },
+    tests: async () => [{ command: 'fixture', passed: true }],
+    review: async (_id, _path, material) => { reviewed = material; return { verdict: 'pass', findings: [] }; }
+  });
+  assert.equal(final.status, 'ready-for-owner-review');
+  assert.ok(reviewed.includes(marker));
+  assert.ok(reviewed.includes('a'.repeat(105_000)));
 });
 
 test('a changed Claude or MCP configuration is blocked before tests or review', async () => {
