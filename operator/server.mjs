@@ -1,12 +1,12 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { listObjectives, submit, stop, resume, stopped, projects, feedback, londonDay, commissioned } from './lib.mjs';
+import { listObjectives, submit, stop, resume, stopped, projects, feedback, londonDay, commissioned, LIMITS } from './lib.mjs';
 import { runObjective } from './runner.mjs';
 
 export function dailyReport(items, date = londonDay()) {
   const today = items.filter(o => londonDay(new Date(o.createdAt)) === date || londonDay(new Date(o.updatedAt)) === date);
-  return { date, objectives: today.map(o => ({ id: o.id, project: o.project, objective: o.description, status: o.status, cycle: o.cycle, branch: o.report?.branch || null, review: o.report?.review || null, tests: o.report?.tests || [], error: o.report?.error || null })) };
+  return { date, maxCycles: LIMITS.cycles, objectives: today.map(o => ({ id: o.id, project: o.project, objective: o.description, status: o.status, cycle: o.cycle, branch: o.report?.branch || null, review: o.report?.review || null, tests: o.report?.tests || [], error: o.report?.error || null })) };
 }
 const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(body)); };
 
