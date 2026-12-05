@@ -1,0 +1,7 @@
+{
+  "name": "jarvis-operator",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node --test test/*.test.mjs", "start": "node cli.mjs serve --work"},
+  "engines": {"node": ">=20"}
+}
